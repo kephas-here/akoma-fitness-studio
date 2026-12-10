@@ -156,19 +156,3 @@ back. Examples:
   class lists, not phone numbers, prices or the audit log. A reporting login can't change anything.
 - **Lets the studio grow safely.** New staff are given a role instead of full access. Adding a
   bookkeeper or a second front-desk person is one `CREATE ROLE … IN ROLE …` line.
-
-## 6. Limits and next steps
-
-- **Staff identity:** the audit log takes "who did it" from `app.staff_id`, which the application sets.
-  A logged-in user could set it to someone else. The next step is to link each login to its `staff`
-  row and have the trigger read `session_user`. Trainers could then also be limited by row-level
-  security to updating bookings in their own sessions.
-
-- **Booking times:** the export has no booking time, so historical `booked_at` values use the class
-  start time (A5).
-- **Charges:** not modelled (A12). The plan and price history show what a member *should* have paid on
-  any date. A `charge` table linked to bookings is the natural next step.
-- **Class-pack credits:** not counted (A13). They can be derived later from bookings made during a
-  CLASS_PACK period.
-- **Overlapping classes:** a member booking two classes at the same time isn't blocked yet (A17). It's
-  one more trigger if the owner wants it.
