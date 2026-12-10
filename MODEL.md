@@ -149,6 +149,9 @@ Rejected alternatives:
 | A16 | Do free-form notes belong in this database? | **Yes, as `member_note` rows in Postgres** | They're small, always read alongside the member, and are sensitive health data that needs the same access control, backups and audit. A separate document store adds cost and risk for no gain. The full reasoning goes in the design rationale. |
 | A17 | Can a member book two overlapping sessions? | **Not blocked in v1** | The brief doesn't name it. It's easy to add later with a trigger. |
 | A18 | Member phone numbers | Stored as `text` | Keeps the leading zero. Phone numbers aren't used in arithmetic. |
+| A19 | Who are "Owner" and "Front desk (Esi)"? | Two `staff` rows, named `Owner` and `Esi` (roles `OWNER`, `FRONT_DESK`). Front-desk Esi is **not** assumed to be the member Esi Quaye. | The owner's name isn't in the data. Linking staff to a member record would be a guess. |
+| A20 | Opening plan periods, today's prices and the imported notes have no recorded author | Attributed to the **Owner** account during the seed load | The author columns are `NOT NULL`. The owner is the account of record for data that predates the system. |
+| A21 | Note categories | `HEALTH`, `GOAL`, `PREFERENCE`, `OTHER`, assigned from the note text when loading | Lets health notes be found and protected separately from goals and preferences |
 
 ---
 
