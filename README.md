@@ -4,6 +4,31 @@ Starter materials for the **Database Fundamentals** applied lab. Read the lab br
 alongside these files; it explains the business and how your work is assessed.
 There is no starter code: you design and build the database from the brief.
 
+## This submission
+
+| Deliverable | Where |
+|---|---|
+| Draft ERDs and ambiguity log (committed before the schema) | [MODEL.md](MODEL.md), diagrams in `docs/erd/` |
+| Schema (3NF, overbooking made impossible) and seed data | `sql/schema.sql`, `sql/seed.sql` |
+| Answers to the business questions, each with a one-line note | `sql/queries.sql`, output in `docs/results/query-results.txt` |
+| Java JDBC data-access layer (member, booking) and demo | `pom.xml`, `src/main/java/com/akoma/` |
+| Design rationale and improvement (least-privilege roles) | [DESIGN.md](DESIGN.md), `sql/roles.sql` |
+
+### How to run
+
+1. Load the database, in this order:
+   ```bash
+   psql -h localhost -U postgres -f sql/schema.sql
+   psql -h localhost -U postgres -f sql/seed.sql    # reports bookings 94 and 95 as refused
+   psql -h localhost -U postgres -f sql/roles.sql
+   psql -h localhost -U postgres -f sql/queries.sql
+   ```
+2. Copy `.env.example` to `.env` and set `DB_URL`, `DB_USER` and `DB_PASSWORD`.
+3. Run the Java demo (Java 21). It runs in one transaction and rolls back, so it can be run again:
+   ```bash
+   mvn compile exec:java
+   ```
+
 ## What you are given
 
 - `data/class_bookings.csv`, `data/plans.csv`, `data/plan_changes.csv`: today's records.

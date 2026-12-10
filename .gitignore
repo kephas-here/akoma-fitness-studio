@@ -10,4 +10,5 @@ CLAUDE.local.md
 # database credentials (Neon connection string) stay out of git
 .env
 .env.*
+!.env.example
 db.properties
