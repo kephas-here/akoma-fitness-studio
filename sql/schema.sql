@@ -4,6 +4,7 @@
 -- Safe to re-run: it drops and recreates everything.
 --   psql -h localhost -U postgres -f sql/schema.sql
 --   psql -h localhost -U postgres -f sql/seed.sql
+--   psql -h localhost -U postgres -f sql/roles.sql
 -- or against a hosted database, with the connection string kept in an environment variable:
 --   psql "$DATABASE_URL" -f sql/schema.sql
 -- =====================================================================
@@ -174,8 +175,10 @@ CREATE INDEX audit_log_row_idx ON audit_log (table_name, row_pk);
 -- The session row is locked first, so two transactions racing for the last
 -- seat run one after the other and the second one sees the first one's booking.
 -- =====================================================================
+-- SECURITY DEFINER: the lock needs UPDATE rights on class_session, which staff roles
+-- don't have (sql/roles.sql). The function runs with its owner's rights instead.
 CREATE FUNCTION booking_enforce_capacity() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
     v_capacity int;
     v_taken    int;
@@ -219,7 +222,7 @@ CREATE TRIGGER booking_capacity
 
 -- Capacity can't drop below the seats already taken, and can't exceed the room's size.
 CREATE FUNCTION session_check_capacity() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
     v_room_max int;
     v_taken    int;
@@ -256,8 +259,9 @@ CREATE TRIGGER session_capacity
 --   BEGIN; SET LOCAL app.staff_id = '2'; UPDATE booking ...; COMMIT;
 -- TG_ARGV[0] is the primary-key column of the audited table.
 -- =====================================================================
+-- SECURITY DEFINER: no staff role can write to audit_log directly, so entries can't be forged.
 CREATE FUNCTION audit_row() RETURNS trigger
-LANGUAGE plpgsql AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path FROM CURRENT AS $$
 DECLARE
     v_staff int := NULLIF(current_setting('app.staff_id', true), '')::int;
     v_row   jsonb;
