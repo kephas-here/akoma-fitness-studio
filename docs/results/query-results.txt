@@ -1,0 +1,73 @@
+Akoma Fitness Studio: output of sql/queries.sql
+Run against PostgreSQL 18.7 (1a43115) (Neon), after sql/schema.sql and sql/seed.sql.
+"Today" is 2025-02-28; "last month" is February 2025.
+
+==============================================================================
+Q1. How full was each class last month?
+==============================================================================
+ session_id | class    | starts           | trainer      | booked | capacity | pct_full
+------------+----------+------------------+--------------+--------+----------+----------
+ 2          | HIIT     | Mon 03 Feb 07:00 | Daniel K.    | 5      | 10       | 50.0    
+ 3          | Pilates  | Tue 04 Feb 12:00 | Comfort A.   | 5      | 8        | 62.5    
+ 4          | Yoga     | Wed 05 Feb 18:00 | Comfort A.   | 9      | 12       | 75.0    
+ 5          | Spin     | Thu 06 Feb 07:00 | Daniel K.    | 5      | 10       | 50.0    
+ 6          | Strength | Fri 07 Feb 12:00 | Priscilla O. | 8      | 8        | 100.0   
+ 7          | Yoga     | Mon 10 Feb 12:00 | Comfort A.   | 5      | 12       | 41.7    
+ 8          | Spin     | Tue 11 Feb 18:00 | Daniel K.    | 2      | 10       | 20.0    
+ 9          | Strength | Wed 12 Feb 07:00 | Priscilla O. | 2      | 8        | 25.0    
+ 10         | HIIT     | Thu 13 Feb 12:00 | Daniel K.    | 5      | 10       | 50.0    
+ 11         | Pilates  | Fri 14 Feb 18:00 | Comfort A.   | 5      | 8        | 62.5    
+ 12         | Strength | Mon 17 Feb 18:00 | Priscilla O. | 5      | 8        | 62.5    
+ 13         | HIIT     | Tue 18 Feb 07:00 | Daniel K.    | 4      | 10       | 40.0    
+ 14         | Pilates  | Wed 19 Feb 12:00 | Comfort A.   | 4      | 8        | 50.0    
+ 15         | Yoga     | Thu 20 Feb 18:00 | Comfort A.   | 4      | 12       | 33.3    
+ 16         | Spin     | Fri 21 Feb 07:00 | Daniel K.    | 3      | 10       | 30.0    
+ 17         | Pilates  | Mon 24 Feb 07:00 | Comfort A.   | 6      | 8        | 75.0    
+ 18         | Yoga     | Tue 25 Feb 12:00 | Comfort A.   | 6      | 12       | 50.0    
+ 19         | Spin     | Wed 26 Feb 18:00 | Daniel K.    | 3      | 10       | 30.0    
+ 20         | Strength | Thu 27 Feb 07:00 | Priscilla O. | 5      | 8        | 62.5    
+(19 rows)
+
+==============================================================================
+Q2. Which trainers are the most booked?
+==============================================================================
+ rank | trainer      | sessions_led | bookings | avg_per_session
+------+--------------+--------------+----------+-----------------
+ 1    | Comfort A.   | 8            | 44       | 5.5            
+ 2    | Daniel K.    | 7            | 27       | 3.9            
+ 3    | Priscilla O. | 4            | 20       | 5.0            
+(3 rows)
+
+==============================================================================
+Q3. Which members have quietly stopped coming?
+==============================================================================
+ member_id | full_name  | email               | phone      | last_class_on
+-----------+------------+---------------------+------------+---------------
+ 1         | Abena Osei | abena.o@example.com | 0209990003 | 2025-01-20   
+ 7         | Kojo Anane | kojo.a@example.com  | 0201110002 | 2025-01-20   
+(2 rows)
+
+==============================================================================
+Q4. A member's booking history, for a disputed charge (Kwame Owusu).
+==============================================================================
+ booking_id | class    | class_time            | trainer      | status | booked_on  | plan_at_booking | plan_price_ghs | billing_unit
+------------+----------+-----------------------+--------------+--------+------------+-----------------+----------------+--------------
+ 2          | HIIT     | Mon 03 Feb 2025 07:00 | Daniel K.    | BOOKED | 2025-02-03 | PAY_AS_YOU_GO   | 25.00          | per class   
+ 6          | Pilates  | Tue 04 Feb 2025 12:00 | Comfort A.   | BOOKED | 2025-02-04 | PAY_AS_YOU_GO   | 25.00          | per class   
+ 12         | Yoga     | Wed 05 Feb 2025 18:00 | Comfort A.   | BOOKED | 2025-02-05 | PAY_AS_YOU_GO   | 25.00          | per class   
+ 87         | Strength | Fri 07 Feb 2025 12:00 | Priscilla O. | BOOKED | 2025-02-07 | PAY_AS_YOU_GO   | 25.00          | per class   
+ 26         | Yoga     | Mon 10 Feb 2025 12:00 | Comfort A.   | BOOKED | 2025-02-10 | MONTHLY         | 200.00         | per month   
+ 40         | Pilates  | Fri 14 Feb 2025 18:00 | Comfort A.   | BOOKED | 2025-02-14 | MONTHLY         | 200.00         | per month   
+ 48         | Strength | Mon 17 Feb 2025 18:00 | Priscilla O. | BOOKED | 2025-02-17 | MONTHLY         | 200.00         | per month   
+ 51         | HIIT     | Tue 18 Feb 2025 07:00 | Daniel K.    | BOOKED | 2025-02-18 | MONTHLY         | 200.00         | per month   
+ 69         | Pilates  | Mon 24 Feb 2025 07:00 | Comfort A.   | BOOKED | 2025-02-24 | MONTHLY         | 200.00         | per month   
+ 74         | Yoga     | Tue 25 Feb 2025 12:00 | Comfort A.   | BOOKED | 2025-02-25 | MONTHLY         | 200.00         | per month   
+(10 rows)
+
+==============================================================================
+Q5. Which plan was a member on, on a given date? (Yaa Boateng on 2025-02-01)
+==============================================================================
+ full_name   | on_date    | plan    | plan_since | plan_until | price_that_day | billing_unit
+-------------+------------+---------+------------+------------+----------------+--------------
+ Yaa Boateng | 2025-02-01 | MONTHLY | 2025-01-01 | 2025-02-14 | 200.00         | per month   
+(1 row)
