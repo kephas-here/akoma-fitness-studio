@@ -1,0 +1,8 @@
+*.db
+*.sqlite
+.idea/
+.vscode/
+.DS_Store
+.claude
+CLAUDE.md
+CLAUDE.local.md
