@@ -1,0 +1,121 @@
+package com.akoma.dao;
+
+import com.akoma.model.Booking;
+import com.akoma.model.BookingStatus;
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Capacity is enforced by the database, not here. Bookings are never deleted:
+ * cancel() is the delete operation.
+ */
+public class BookingDao {
+
+    private static final String COLUMNS = "booking_id, member_id, session_id, booked_at, status, cancelled_at";
+
+    private final Connection connection;
+
+    public BookingDao(Connection connection) {
+        this.connection = connection;
+    }
+
+    public Booking book(int memberId, int sessionId) throws SQLException, BookingRefusedException {
+        String sql = "INSERT INTO booking (member_id, session_id) VALUES (?, ?) RETURNING " + COLUMNS;
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, memberId);
+            ps.setInt(2, sessionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return map(rs);
+            }
+        } catch (SQLException e) {
+            throw BookingRefusedException.from(e);
+        }
+    }
+
+    public Optional<Booking> findById(int bookingId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement("SELECT " + COLUMNS + " FROM booking WHERE booking_id = ?")) {
+            ps.setInt(1, bookingId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(map(rs)) : Optional.empty();
+            }
+        }
+    }
+
+    public List<Booking> findByMember(int memberId) throws SQLException {
+        String sql = "SELECT b.booking_id, b.member_id, b.session_id, b.booked_at, b.status, b.cancelled_at "
+                + "FROM booking b JOIN class_session cs ON cs.session_id = b.session_id "
+                + "WHERE b.member_id = ? ORDER BY cs.starts_at, b.booking_id";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
+            ps.setInt(1, memberId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<Booking> bookings = new ArrayList<>();
+                while (rs.next()) {
+                    bookings.add(map(rs));
+                }
+                return bookings;
+            }
+        }
+    }
+
+    public int countActive(int sessionId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "SELECT count(*) FROM booking WHERE session_id = ? AND status <> 'CANCELLED'")) {
+            ps.setInt(1, sessionId);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getInt(1);
+            }
+        }
+    }
+
+    // Setting a cancelled booking back to BOOKED needs a free place, so it can be refused.
+    public boolean updateStatus(int bookingId, BookingStatus status) throws SQLException, BookingRefusedException {
+        if (status == BookingStatus.CANCELLED) {
+            return cancel(bookingId);
+        }
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE booking SET status = ?, cancelled_at = NULL WHERE booking_id = ?")) {
+            ps.setString(1, status.name());
+            ps.setInt(2, bookingId);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw BookingRefusedException.from(e);
+        }
+    }
+
+    public boolean moveToSession(int bookingId, int newSessionId) throws SQLException, BookingRefusedException {
+        try (PreparedStatement ps = connection.prepareStatement("UPDATE booking SET session_id = ? WHERE booking_id = ?")) {
+            ps.setInt(1, newSessionId);
+            ps.setInt(2, bookingId);
+            return ps.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw BookingRefusedException.from(e);
+        }
+    }
+
+    public boolean cancel(int bookingId) throws SQLException {
+        try (PreparedStatement ps = connection.prepareStatement(
+                "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() WHERE booking_id = ? AND status <> 'CANCELLED'")) {
+            ps.setInt(1, bookingId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    private static Booking map(ResultSet rs) throws SQLException {
+        return new Booking(
+                rs.getInt("booking_id"),
+                rs.getInt("member_id"),
+                rs.getInt("session_id"),
+                rs.getObject("booked_at", OffsetDateTime.class),
+                BookingStatus.valueOf(rs.getString("status")),
+                rs.getObject("cancelled_at", OffsetDateTime.class));
+    }
+}

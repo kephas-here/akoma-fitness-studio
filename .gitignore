@@ -1,6 +1,7 @@
 *.db
 *.sqlite
 .idea/
+target/
 .vscode/
 .DS_Store
 .claude

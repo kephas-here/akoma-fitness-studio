@@ -288,7 +288,8 @@ BEGIN
 END
 $load$;
 
-SELECT setval(pg_get_serial_sequence('booking', 'booking_id'), (SELECT max(booking_id) FROM booking));
+-- New bookings start after the last CSV id, so rejected ids 94 and 95 are never reused.
+SELECT setval(pg_get_serial_sequence('booking', 'booking_id'), (SELECT max(booking_id) FROM stg_booking));
 
 -- ---------------------------------------------------------------------
 -- 9. Load report
