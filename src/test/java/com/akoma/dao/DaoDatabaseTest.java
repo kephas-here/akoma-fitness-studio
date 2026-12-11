@@ -37,7 +37,9 @@ class DaoDatabaseTest {
 
     /** Small enough that a test fills a session with two bookings. */
     private static final int SESSION_CAPACITY = 2;
-    /** Any link will do: a virtual session needs one, and needs no room. */
+    /** Virtual sessions need no room, so test sessions never clash with the seeded rooms. */
+    private static final String VIRTUAL_DELIVERY = "VIRTUAL";
+    /** Any link will do: a virtual session needs one. */
     private static final String TEST_MEETING_URL = "https://meet.example/test";
     /** Well after the seeded timetable, so test sessions never clash with it. */
     private static final OffsetDateTime FAR_FUTURE =
@@ -176,12 +178,13 @@ class DaoDatabaseTest {
                 + "capacity, delivery_mode, meeting_url) VALUES ("
                 + "(SELECT min(class_type_id) FROM class_type), "
                 + "(SELECT min(trainer_id) FROM trainer), "
-                + "?, ?, ?, 'VIRTUAL', ?) RETURNING session_id";
+                + "?, ?, ?, ?, ?) RETURNING session_id";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, startsAt);
             ps.setObject(2, startsAt.plusHours(1));
             ps.setInt(3, SESSION_CAPACITY);
-            ps.setString(4, TEST_MEETING_URL);
+            ps.setString(4, VIRTUAL_DELIVERY);
+            ps.setString(5, TEST_MEETING_URL);
             try (ResultSet rs = ps.executeQuery()) {
                 JdbcRows.requireRow(rs, "INSERT INTO class_session");
                 return rs.getInt(1);

@@ -19,23 +19,51 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tries what the schema must allow or refuse, against the seeded database (sql/schema.sql then
- * sql/seed.sql). Each case runs in a transaction that is rolled back. The SQL is fixed text built
- * only from the constants below; no outside input reaches it.
+ * sql/seed.sql). Each case runs in a transaction that is rolled back. Every statement is fixed
+ * SQL text from the constants below: no value is pasted into a statement at run time.
  */
 @Tag("database")
 class BusinessRulesTest {
 
-    // Seeded sessions and bookings the cases refer to (see sql/seed.sql).
+    // Seeded rows the cases refer to (see sql/seed.sql). Booking 86 is one of the 8 on the
+    // full Strength class; booking 6 is Kwame's Pilates booking on 4 Feb.
     private static final String STRENGTH_FEB_7 =
             "(SELECT session_id FROM class_session WHERE starts_at = '2025-02-07 12:00+00')";
     private static final String PILATES_FEB_4 =
             "(SELECT session_id FROM class_session WHERE starts_at = '2025-02-04 12:00+00')";
+    private static final String AMA = "(SELECT member_id FROM member "
+            + "WHERE email = 'ama.d@example.com')";
     private static final String DANIEL = "(SELECT trainer_id FROM trainer "
             + "WHERE display_name = 'Daniel K.')";
     private static final String COMFORT = "(SELECT trainer_id FROM trainer "
             + "WHERE display_name = 'Comfort A.')";
-    private static final int A_STRENGTH_FEB_7_BOOKING = 86;
-    private static final int KWAMES_PILATES_FEB_4_BOOKING = 6;
+
+    private static final String ESI_Q_BOOKS_STRENGTH = "INSERT INTO booking (member_id, "
+            + "session_id) VALUES ((SELECT member_id FROM member "
+            + "WHERE email = 'esi.q@example.com'), " + STRENGTH_FEB_7 + ")";
+    private static final String KWAME_BOOKS_PILATES = "INSERT INTO booking (member_id, "
+            + "session_id) VALUES ((SELECT member_id FROM member "
+            + "WHERE email = 'kwame.o@example.com'), " + PILATES_FEB_4 + ")";
+    private static final String KWAME_IN_CAPITALS_BOOKS_PILATES = "INSERT INTO booking "
+            + "(member_id, session_id) VALUES ((SELECT member_id FROM member "
+            + "WHERE email = 'KWAME.O@example.com'), " + PILATES_FEB_4 + ")";
+    private static final String CANCEL_BOOKING_86 =
+            "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() WHERE booking_id = 86";
+    private static final String CANCEL_BOOKING_6 =
+            "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() WHERE booking_id = 6";
+
+    private static final String VIRTUAL_SESSION_COLUMNS = "INSERT INTO class_session "
+            + "(class_type_id, trainer_id, starts_at, ends_at, capacity, delivery_mode, "
+            + "meeting_url) VALUES (1, ";
+    private static final String VIRTUAL_ONE_PLACE = VIRTUAL_SESSION_COLUMNS + DANIEL
+            + ", '2025-03-03 07:00+00', '2025-03-03 08:00+00', 1, 'VIRTUAL', "
+            + "'https://meet.example/x')";
+    private static final String VIRTUAL_WITH_DANIEL = VIRTUAL_SESSION_COLUMNS + DANIEL
+            + ", '2025-03-03 07:00+00', '2025-03-03 08:00+00', 20, 'VIRTUAL', "
+            + "'https://meet.example/a')";
+    private static final String VIRTUAL_WITH_COMFORT = VIRTUAL_SESSION_COLUMNS + COMFORT
+            + ", '2025-03-03 07:00+00', '2025-03-03 08:00+00', 20, 'VIRTUAL', "
+            + "'https://meet.example/b')";
 
     private static Connection connection;
 
@@ -89,30 +117,23 @@ class BusinessRulesTest {
     static Stream<Case> cases() {
         return Stream.of(
                 refused("a 9th booking on a full 8-place session", "is full",
-                        bookInto("esi.q@example.com", STRENGTH_FEB_7)),
+                        ESI_Q_BOOKS_STRENGTH),
                 allowed("cancelling a place frees it for a new booking",
-                        cancel(A_STRENGTH_FEB_7_BOOKING),
-                        bookInto("esi.q@example.com", STRENGTH_FEB_7)),
+                        CANCEL_BOOKING_86, ESI_Q_BOOKS_STRENGTH),
                 refused("re-activating a cancelled booking on a full session", "is full",
-                        cancel(A_STRENGTH_FEB_7_BOOKING),
-                        bookInto("esi.q@example.com", STRENGTH_FEB_7),
+                        CANCEL_BOOKING_86, ESI_Q_BOOKS_STRENGTH,
                         "UPDATE booking SET status = 'BOOKED', cancelled_at = NULL "
-                                + "WHERE booking_id = " + A_STRENGTH_FEB_7_BOOKING),
+                                + "WHERE booking_id = 86"),
                 refused("moving a booking into a full session", "is full",
                         "UPDATE booking SET session_id = " + STRENGTH_FEB_7
                                 + " WHERE booking_id = 1"),
                 allowed("marking attendance on a full session",
-                        "UPDATE booking SET status = 'ATTENDED' WHERE booking_id = "
-                                + A_STRENGTH_FEB_7_BOOKING),
+                        "UPDATE booking SET status = 'ATTENDED' WHERE booking_id = 86"),
                 refused("the same member twice in one session, any email case",
-                        "booking_one_active_per_member",
-                        bookInto("KWAME.O@example.com", PILATES_FEB_4)),
-                allowed("rebooking after cancelling",
-                        cancel(KWAMES_PILATES_FEB_4_BOOKING),
-                        bookInto("kwame.o@example.com", PILATES_FEB_4)),
+                        "booking_one_active_per_member", KWAME_IN_CAPITALS_BOOKS_PILATES),
+                allowed("rebooking after cancelling", CANCEL_BOOKING_6, KWAME_BOOKS_PILATES),
                 refused("CANCELLED without cancelled_at", "check constraint",
-                        "UPDATE booking SET status = 'CANCELLED' WHERE booking_id = "
-                                + KWAMES_PILATES_FEB_4_BOOKING),
+                        "UPDATE booking SET status = 'CANCELLED' WHERE booking_id = 6"),
                 refused("capacity below the places already taken", "already has 8",
                         "UPDATE class_session SET capacity = 7 WHERE session_id = "
                                 + STRENGTH_FEB_7),
@@ -124,13 +145,13 @@ class BusinessRulesTest {
                                 + "VALUES ('X', 'AMA.D@EXAMPLE.COM', '2025-02-01')"),
                 refused("two plans at once for one member", "exclusion",
                         "INSERT INTO membership (member_id, plan_id, valid_from, "
-                                + "changed_by_staff_id) VALUES (" + member("ama.d@example.com")
+                                + "changed_by_staff_id) VALUES (" + AMA
                                 + ", 1, '2025-02-15', 1)"),
                 allowed("closing a plan and opening the next",
                         "UPDATE membership SET valid_to = '2025-03-01' WHERE member_id = "
-                                + member("ama.d@example.com") + " AND valid_to IS NULL",
+                                + AMA + " AND valid_to IS NULL",
                         "INSERT INTO membership (member_id, plan_id, valid_from, "
-                                + "changed_by_staff_id) VALUES (" + member("ama.d@example.com")
+                                + "changed_by_staff_id) VALUES (" + AMA
                                 + ", 1, '2025-03-01', 2)"),
                 refused("two prices at once for one plan", "exclusion",
                         "INSERT INTO plan_price (plan_id, price_ghs, valid_from, set_by_staff_id) "
@@ -147,14 +168,13 @@ class BusinessRulesTest {
                                 + DANIEL + ", room_id, starts_at, ends_at, 8 "
                                 + "FROM class_session WHERE session_id = " + STRENGTH_FEB_7),
                 refused("a virtual session past its capacity", "is full",
-                        virtualSession(DANIEL, "https://meet.example/x", 1),
+                        VIRTUAL_ONE_PLACE,
                         "INSERT INTO booking (member_id, session_id) "
                                 + "VALUES (1, currval('class_session_session_id_seq'))",
                         "INSERT INTO booking (member_id, session_id) "
                                 + "VALUES (2, currval('class_session_session_id_seq'))"),
                 allowed("two virtual sessions at the same time (no room to clash)",
-                        virtualSession(DANIEL, "https://meet.example/a", 20),
-                        virtualSession(COMFORT, "https://meet.example/b", 20)),
+                        VIRTUAL_WITH_DANIEL, VIRTUAL_WITH_COMFORT),
                 refused("a virtual session with a room", "check constraint",
                         "INSERT INTO class_session (class_type_id, trainer_id, room_id, "
                                 + "starts_at, ends_at, capacity, delivery_mode, meeting_url) "
@@ -180,26 +200,5 @@ class BusinessRulesTest {
 
     private static Case refused(String name, String refusedWith, String... statements) {
         return new Case("refused: " + name, refusedWith, List.of(statements));
-    }
-
-    private static String member(String email) {
-        return "(SELECT member_id FROM member WHERE email = '" + email + "')";
-    }
-
-    private static String bookInto(String email, String session) {
-        return "INSERT INTO booking (member_id, session_id) VALUES (" + member(email) + ", "
-                + session + ")";
-    }
-
-    private static String cancel(int bookingId) {
-        return "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() "
-                + "WHERE booking_id = " + bookingId;
-    }
-
-    private static String virtualSession(String trainer, String meetingUrl, int capacity) {
-        return "INSERT INTO class_session (class_type_id, trainer_id, starts_at, ends_at, "
-                + "capacity, delivery_mode, meeting_url) VALUES (1, " + trainer
-                + ", '2025-03-03 07:00+00', '2025-03-03 08:00+00', " + capacity
-                + ", 'VIRTUAL', '" + meetingUrl + "')";
     }
 }
