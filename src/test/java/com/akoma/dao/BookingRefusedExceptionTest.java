@@ -1,0 +1,51 @@
+package com.akoma.dao;
+
+import org.junit.jupiter.api.Test;
+
+import java.sql.SQLException;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+class BookingRefusedExceptionTest {
+
+    @Test
+    void checkViolationFromTheCapacityTriggerMeansSessionFull() throws SQLException {
+        SQLException cause = new SQLException("Session 6 is full", "23514");
+
+        BookingRefusedException refused = BookingRefusedException.from(cause);
+
+        assertEquals(BookingRefusedException.Reason.SESSION_FULL, refused.reason());
+        assertSame(cause, refused.getCause());
+    }
+
+    @Test
+    void uniqueViolationMeansAlreadyBooked() throws SQLException {
+        SQLException cause = new SQLException("duplicate key", "23505");
+
+        BookingRefusedException refused = BookingRefusedException.from(cause);
+
+        assertEquals(BookingRefusedException.Reason.ALREADY_BOOKED, refused.reason());
+    }
+
+    @Test
+    void anyOtherSqlStateIsRethrownUnchanged() {
+        SQLException cause = new SQLException("connection lost", "08006");
+
+        SQLException thrown = assertThrows(SQLException.class,
+                () -> BookingRefusedException.from(cause));
+
+        assertSame(cause, thrown);
+    }
+
+    @Test
+    void missingSqlStateIsRethrownUnchanged() {
+        SQLException cause = new SQLException("no state");
+
+        SQLException thrown = assertThrows(SQLException.class,
+                () -> BookingRefusedException.from(cause));
+
+        assertSame(cause, thrown);
+    }
+}
