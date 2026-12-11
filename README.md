@@ -28,6 +28,40 @@ not part of this repository. The same checks are now JUnit tests in `src/test/ja
 (`BusinessRulesTest`, `RaceTest`, `RoleAccessTest`), so anyone can rerun them with `mvn test` against
 their own database; the `.txt` files are the recorded output of the earlier run.
 
+### Project structure
+
+```text
+.
+├── README.md                  This file: deliverables, how to run, tests
+├── MODEL.md                   ERDs and ambiguity log (committed before the schema)
+├── DESIGN.md                  Design rationale and the improvement beyond the brief
+├── BUSINESS_QUESTIONS.md      The questions the database must answer (given)
+├── pom.xml                    Maven build: Java 21, PostgreSQL driver, JUnit
+├── .env.example               Template for DB_URL, DB_USER, DB_PASSWORD
+├── data/                      The given CSV exports (class_bookings, plans, plan_changes)
+├── docs/
+│   ├── erd/                   Conceptual and logical ERD images
+│   └── results/               Recorded output: queries, rules, race, roles
+├── sql/
+│   ├── schema.sql             Tables, constraints, triggers, audit
+│   ├── seed.sql               Sample data
+│   ├── queries.sql            Answers to the business questions
+│   └── roles.sql              Least-privilege database roles
+└── src/
+    ├── main/java/com/akoma/
+    │   ├── Demo.java          Runnable demo (member and booking CRUD, capacity rule)
+    │   ├── config/            DatabaseConfig (.env settings), Transaction (open, commit, close)
+    │   ├── dao/               MemberDao, BookingDao, AuditDao, LookupDao, JdbcRows
+    │   ├── exception/         BookingRefusedException, UnsavedMemberException, SetupException
+    │   └── model/             Member, Booking, BookingStatus
+    └── test/java/com/akoma/
+        ├── DemoTest.java, TestDatabase.java
+        ├── dao/               DaoDatabaseTest
+        ├── exception/         BookingRefusedExceptionTest
+        ├── model/             MemberTest
+        └── rules/             BusinessRulesTest, RaceTest, RoleAccessTest, RolledBack
+```
+
 Order of work, oldest first: the model was committed before the schema.
 
 | Commit | What |
