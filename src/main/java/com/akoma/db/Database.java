@@ -1,5 +1,6 @@
 package com.akoma.db;
 
+import com.akoma.exception.SetupException;
 import io.github.cdimascio.dotenv.Dotenv;
 
 import java.sql.Connection;

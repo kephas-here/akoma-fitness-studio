@@ -1,5 +1,6 @@
 package com.akoma.dao;
 
+import com.akoma.exception.UnsavedMemberException;
 import com.akoma.model.Member;
 
 import java.sql.Connection;

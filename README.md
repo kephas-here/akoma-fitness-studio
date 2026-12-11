@@ -64,7 +64,7 @@ Maven 3.9.16; every evidence file above comes from that PostgreSQL version.
 | Test class | What it proves |
 |---|---|
 | `model/MemberTest` | A member needs a name, email and join date; `toString` never shows email or phone |
-| `dao/BookingRefusedExceptionTest` | An unnamed check violation (the capacity trigger) maps to SESSION_FULL, 23505 to ALREADY_BOOKED, anything else is rethrown |
+| `exception/BookingRefusedExceptionTest` | An unnamed check violation (the capacity trigger) maps to SESSION_FULL, 23505 to ALREADY_BOOKED, anything else is rethrown |
 | `DemoTest` | Unknown arguments are a usage error (exit code 2) |
 | `dao/DaoDatabaseTest` | Member CRUD, booking past capacity, double booking, cancelling, re-booking, moving into a full class |
 | `rules/BusinessRulesTest` | The business-rule checks: overbooking, duplicates, history, virtual classes, audit names |

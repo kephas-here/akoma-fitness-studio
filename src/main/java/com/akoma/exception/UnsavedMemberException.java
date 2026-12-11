@@ -1,4 +1,4 @@
-package com.akoma.dao;
+package com.akoma.exception;
 
 /** An update was asked for a member that has never been saved, so it has no id yet. */
 public class UnsavedMemberException extends IllegalArgumentException {

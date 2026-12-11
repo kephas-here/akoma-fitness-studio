@@ -2,11 +2,11 @@ package com.akoma;
 
 import com.akoma.dao.AuditDao;
 import com.akoma.dao.BookingDao;
-import com.akoma.dao.BookingRefusedException;
 import com.akoma.dao.LookupDao;
 import com.akoma.dao.MemberDao;
 import com.akoma.db.Database;
-import com.akoma.db.SetupException;
+import com.akoma.exception.BookingRefusedException;
+import com.akoma.exception.SetupException;
 import com.akoma.model.Booking;
 import com.akoma.model.BookingStatus;
 import com.akoma.model.Member;

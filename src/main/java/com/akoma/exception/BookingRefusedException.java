@@ -1,4 +1,4 @@
-package com.akoma.dao;
+package com.akoma.exception;
 
 import org.postgresql.util.PSQLException;
 import org.postgresql.util.ServerErrorMessage;
@@ -29,7 +29,7 @@ public class BookingRefusedException extends Exception {
      * violation that does name one comes from a table CHECK (for example the status list), not
      * from capacity, so it is rethrown instead of being reported as SESSION_FULL.
      */
-    static BookingRefusedException from(SQLException e) throws SQLException {
+    public static BookingRefusedException from(SQLException e) throws SQLException {
         String state = e.getSQLState() == null ? "" : e.getSQLState();
         if (state.equals(CHECK_VIOLATION) && constraintName(e) == null) {
             return new BookingRefusedException(Reason.SESSION_FULL, e);

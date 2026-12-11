@@ -1,6 +1,8 @@
 package com.akoma.dao;
 
 import com.akoma.TestDatabase;
+import com.akoma.exception.BookingRefusedException;
+import com.akoma.exception.UnsavedMemberException;
 import com.akoma.model.Booking;
 import com.akoma.model.BookingStatus;
 import com.akoma.model.Member;

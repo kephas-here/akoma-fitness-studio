@@ -1,5 +1,6 @@
 package com.akoma.dao;
 
+import com.akoma.exception.BookingRefusedException;
 import com.akoma.model.Booking;
 import com.akoma.model.BookingStatus;
 

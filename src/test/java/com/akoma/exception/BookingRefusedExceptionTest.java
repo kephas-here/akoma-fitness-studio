@@ -1,4 +1,4 @@
-package com.akoma.dao;
+package com.akoma.exception;
 
 import org.junit.jupiter.api.Test;
 
