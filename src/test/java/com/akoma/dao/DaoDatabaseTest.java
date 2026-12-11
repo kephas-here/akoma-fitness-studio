@@ -1,36 +1,46 @@
 package com.akoma.dao;
 
-import com.akoma.db.Database;
+import com.akoma.TestDatabase;
 import com.akoma.model.Booking;
 import com.akoma.model.BookingStatus;
 import com.akoma.model.Member;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Runs the DAOs against the database in .env (after sql/schema.sql and sql/seed.sql). Each test
- * builds its own two-place sessions and members in a transaction that is rolled back, so the
- * data is unchanged and no test depends on another. Skipped when no database is configured.
+ * builds its own sessions and members in a transaction that is rolled back, so the data is
+ * unchanged and no test depends on another. Without a database these tests fail; leave them out
+ * on purpose with {@code mvn test -DexcludedGroups=database}.
  */
+@Tag("database")
 class DaoDatabaseTest {
 
+    /** Small enough that a test fills a session with two bookings. */
+    private static final int SESSION_CAPACITY = 2;
+    /** Any link will do: a virtual session needs one, and needs no room. */
+    private static final String TEST_MEETING_URL = "https://meet.example/test";
+    /** Well after the seeded timetable, so test sessions never clash with it. */
     private static final OffsetDateTime FAR_FUTURE =
             OffsetDateTime.of(2030, 1, 7, 7, 0, 0, 0, ZoneOffset.UTC);
+    private static final LocalDate JOINED_ON = LocalDate.of(2025, 2, 28);
 
     private Connection connection;
     private MemberDao members;
@@ -38,8 +48,7 @@ class DaoDatabaseTest {
 
     @BeforeEach
     void openTransaction() throws SQLException {
-        assumeTrue(Database.isConfigured(), "DB_URL, DB_USER and DB_PASSWORD are not set");
-        connection = Database.connect();
+        connection = TestDatabase.connect();
         connection.setAutoCommit(false);
         members = new MemberDao(connection);
         bookings = new BookingDao(connection);
@@ -65,12 +74,13 @@ class DaoDatabaseTest {
     }
 
     @Test
-    void updatingAnUnsavedMemberFailsWithAClearMessage() {
-        Member unsaved = Member.newMember("Not Saved", "not.saved@example.com", null, null);
+    void updatingAnUnsavedMemberIsRefusedWithADomainException() {
+        Member unsaved = Member.newMember("Not Saved", "not.saved@example.com", null, JOINED_ON);
 
-        var thrown = assertThrows(NullPointerException.class, () -> members.update(unsaved));
+        var thrown = assertThrows(UnsavedMemberException.class, () -> members.update(unsaved));
 
-        assertEquals("member id: only a saved member can be updated", thrown.getMessage());
+        assertEquals("Only a saved member can be updated; Not Saved has no id yet",
+                thrown.getMessage());
     }
 
     @Test
@@ -79,7 +89,7 @@ class DaoDatabaseTest {
         bookings.book(newMember("a@example.com").id(), session);
         bookings.book(newMember("b@example.com").id(), session);
         int third = newMember("c@example.com").id();
-        assertEquals(2, bookings.countActive(session));
+        assertEquals(SESSION_CAPACITY, bookings.countActive(session));
 
         // A refused statement aborts the transaction, so nothing is queried after it.
         var refused = assertThrows(BookingRefusedException.class,
@@ -115,6 +125,19 @@ class DaoDatabaseTest {
     }
 
     @Test
+    void rebookingACancelledBookingClearsItsCancellationTime() throws Exception {
+        int session = newSession(FAR_FUTURE);
+        Booking booking = bookings.book(newMember("a@example.com").id(), session);
+        bookings.cancel(booking.id());
+
+        assertTrue(bookings.updateStatus(booking.id(), BookingStatus.BOOKED));
+
+        Booking rebooked = bookings.findById(booking.id()).orElseThrow();
+        assertEquals(BookingStatus.BOOKED, rebooked.status());
+        assertNull(rebooked.cancelledAt());
+    }
+
+    @Test
     void movingIntoAFullSessionIsRefusedAsSessionFull() throws Exception {
         int full = newSession(FAR_FUTURE);
         int other = newSession(FAR_FUTURE.plusDays(1));
@@ -128,20 +151,35 @@ class DaoDatabaseTest {
         assertEquals(BookingRefusedException.Reason.SESSION_FULL, refused.reason());
     }
 
-    private Member newMember(String email) throws SQLException {
-        return members.create(Member.newMember("Test Member", email, null, null));
+    @Test
+    void theDatabaseRefusesToDeleteABooking() throws Exception {
+        int session = newSession(FAR_FUTURE);
+        Booking booking = bookings.book(newMember("a@example.com").id(), session);
+
+        // BookingDao has no delete on purpose; this checks the database enforces that too.
+        try (PreparedStatement ps =
+                     connection.prepareStatement("DELETE FROM booking WHERE booking_id = ?")) {
+            ps.setInt(1, booking.id());
+            var thrown = assertThrows(SQLException.class, ps::executeUpdate);
+            assertTrue(thrown.getMessage().contains("DELETE on booking is not allowed"));
+        }
     }
 
-    // A virtual session needs no room, so it can't clash with the seeded room timetable.
+    private Member newMember(String email) throws SQLException {
+        return members.create(Member.newMember("Test Member", email, null, JOINED_ON));
+    }
+
     private int newSession(OffsetDateTime startsAt) throws SQLException {
         String sql = "INSERT INTO class_session (class_type_id, trainer_id, starts_at, ends_at, "
                 + "capacity, delivery_mode, meeting_url) VALUES ("
                 + "(SELECT min(class_type_id) FROM class_type), "
                 + "(SELECT min(trainer_id) FROM trainer), "
-                + "?, ?, 2, 'VIRTUAL', 'https://meet.example/test') RETURNING session_id";
+                + "?, ?, ?, 'VIRTUAL', ?) RETURNING session_id";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setObject(1, startsAt);
             ps.setObject(2, startsAt.plusHours(1));
+            ps.setInt(3, SESSION_CAPACITY);
+            ps.setString(4, TEST_MEETING_URL);
             try (ResultSet rs = ps.executeQuery()) {
                 JdbcRows.requireRow(rs, "INSERT INTO class_session");
                 return rs.getInt(1);

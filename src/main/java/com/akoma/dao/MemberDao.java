@@ -30,7 +30,7 @@ public class MemberDao {
             ps.setString(1, member.fullName());
             ps.setString(2, member.email());
             ps.setString(3, member.phone());
-            ps.setObject(4, member.joinedOn() != null ? member.joinedOn() : LocalDate.now());
+            ps.setObject(4, member.joinedOn());
             ps.setBoolean(5, member.active());
             try (ResultSet rs = ps.executeQuery()) {
                 JdbcRows.requireRow(rs, "INSERT INTO member");
@@ -61,8 +61,9 @@ public class MemberDao {
     }
 
     public boolean update(Member member) throws SQLException {
-        Integer memberId = Objects.requireNonNull(member.id(),
-                "member id: only a saved member can be updated");
+        if (member.id() == null) {
+            throw new UnsavedMemberException(member.fullName());
+        }
         String sql = "UPDATE member SET full_name = ?, email = ?, phone = ?, is_active = ? "
                 + "WHERE member_id = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
@@ -70,7 +71,7 @@ public class MemberDao {
             ps.setString(2, member.email());
             ps.setString(3, member.phone());
             ps.setBoolean(4, member.active());
-            ps.setInt(5, memberId);
+            ps.setInt(5, member.id());
             return ps.executeUpdate() == 1;
         }
     }

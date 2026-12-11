@@ -12,9 +12,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MemberTest {
 
+    private static final LocalDate JOINED_ON = LocalDate.of(2025, 2, 28);
+
     @Test
     void newMemberHasNoIdAndIsActive() {
-        Member member = Member.newMember("Adwoa Boakye", "adwoa.b@example.com", null, null);
+        Member member = Member.newMember("Adwoa Boakye", "adwoa.b@example.com", null, JOINED_ON);
 
         assertNull(member.id());
         assertTrue(member.active());
@@ -23,7 +25,7 @@ class MemberTest {
     @Test
     void blankNameIsRejectedWithADomainMessage() {
         var thrown = assertThrows(IllegalArgumentException.class,
-                () -> Member.newMember("  ", "adwoa.b@example.com", null, null));
+                () -> Member.newMember("  ", "adwoa.b@example.com", null, JOINED_ON));
 
         assertEquals("A member needs a name and an email", thrown.getMessage());
     }
@@ -31,7 +33,7 @@ class MemberTest {
     @Test
     void blankEmailIsRejectedWithADomainMessage() {
         var thrown = assertThrows(IllegalArgumentException.class,
-                () -> Member.newMember("Adwoa Boakye", "", null, null));
+                () -> Member.newMember("Adwoa Boakye", "", null, JOINED_ON));
 
         assertEquals("A member needs a name and an email", thrown.getMessage());
     }
@@ -39,7 +41,7 @@ class MemberTest {
     @Test
     void missingNameIsRejected() {
         assertThrows(NullPointerException.class,
-                () -> Member.newMember(null, "adwoa.b@example.com", null, null));
+                () -> Member.newMember(null, "adwoa.b@example.com", null, JOINED_ON));
     }
 
     @Test
@@ -64,5 +66,11 @@ class MemberTest {
         assertEquals("0555000111", changed.phone());
         assertEquals(new Member(7, "Adwoa Boakye", "adwoa.b@example.com", "0555000111",
                 LocalDate.of(2025, 2, 28), true), changed);
+    }
+
+    @Test
+    void missingJoinDateIsRejected() {
+        assertThrows(NullPointerException.class,
+                () -> Member.newMember("Adwoa Boakye", "adwoa.b@example.com", null, null));
     }
 }

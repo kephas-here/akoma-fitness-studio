@@ -3,13 +3,17 @@ package com.akoma.model;
 import java.time.LocalDate;
 import java.util.Objects;
 
-/** A member. {@code id} is null until the member has been saved. */
+/**
+ * A member. {@code id} is an {@code Integer} because it is null until the member has been
+ * saved; {@code joinedOn} is always given by the caller, never taken from the clock.
+ */
 public record Member(Integer id, String fullName, String email, String phone,
                      LocalDate joinedOn, boolean active) {
 
     public Member {
         Objects.requireNonNull(fullName, "fullName");
         Objects.requireNonNull(email, "email");
+        Objects.requireNonNull(joinedOn, "joinedOn");
         if (fullName.isBlank() || email.isBlank()) {
             throw new IllegalArgumentException("A member needs a name and an email");
         }

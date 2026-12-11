@@ -14,12 +14,13 @@ import com.akoma.model.Member;
 import java.io.PrintStream;
 import java.lang.System.Logger.Level;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
+
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.Objects;
 
 /**
@@ -35,7 +36,11 @@ public final class Demo {
 
     private static final System.Logger LOG = System.getLogger(Demo.class.getName());
     private static final String COMMIT_FLAG = "--commit";
-    private static final String INDENT = "             -> ";
+    /** Studio timezone; all seeded class times are local studio times. */
+    private static final ZoneId STUDIO_ZONE = ZoneId.of("Africa/Accra");
+    /** Width of the ALLOWED / REFUSED / created column, so detail lines sit under the text. */
+    private static final int LABEL_WIDTH = 13;
+    private static final String DETAIL_PREFIX = " ".repeat(LABEL_WIDTH) + "-> ";
 
     private final Connection conn;
     private final PrintStream out;
@@ -83,7 +88,7 @@ public final class Demo {
             }
             return EXIT_OK;
         } catch (SetupException e) {
-            LOG.log(Level.ERROR, "Setup problem: " + e.getMessage());
+            LOG.log(Level.ERROR, "Setup problem: " + e.getMessage(), e);
             return EXIT_USAGE_OR_SETUP;
         } catch (SQLException e) {
             LOG.log(Level.ERROR, "Database error [" + e.getSQLState() + "]", e);
@@ -102,10 +107,11 @@ public final class Demo {
                 () -> new SetupException("No staff member called Esi: run seed.sql first"));
         Database.actAs(conn, esi);
 
+        long auditBefore = audit.latestId();
         memberCrud();
         bookingCrud();
         capacityRule();
-        auditTrail();
+        auditTrail(auditBefore);
     }
 
     private void memberCrud() throws SQLException {
@@ -113,30 +119,31 @@ public final class Demo {
 
         Member adwoa = members.create(Member.newMember(
                 "Adwoa Boakye", "adwoa.b@example.com", "0244123456", LocalDate.of(2025, 2, 28)));
-        out.println("created      " + adwoa);
-        out.println("read by id   " + members.findById(adwoa.id()).orElseThrow());
+        out.println(label("created") + adwoa);
+        out.println(label("read by id") + members.findById(adwoa.id()).orElseThrow());
         String foundName = members.findByEmail("ADWOA.B@EXAMPLE.COM")
                 .map(Member::fullName).orElse("not found");
         out.println("read by email 'ADWOA.B@EXAMPLE.COM' -> " + foundName);
-        out.println("all members  " + members.findAll().size());
+        out.println(label("all members") + members.findAll().size());
 
         members.update(adwoa.withPhone("0555000111"));
         boolean phoneChanged = "0555000111".equals(
                 members.findById(adwoa.id()).orElseThrow().phone());
-        out.println("updated      phone changed = " + phoneChanged);
+        out.println(label("updated") + "phone changed = " + phoneChanged);
 
-        Member sameEmail = Member.newMember("Someone Else", "Adwoa.B@Example.com", null, null);
+        Member sameEmail = Member.newMember(
+                "Someone Else", "Adwoa.B@Example.com", null, LocalDate.of(2025, 2, 28));
         attempt("create a second member with the same email in different case",
                 () -> members.create(sameEmail));
 
-        out.println("deleted      " + members.delete(adwoa.id())
+        out.println(label("deleted") + members.delete(adwoa.id())
                 + " (no history yet, so a real delete is allowed)");
 
         Member kwame = member("kwame.o@example.com");
         attempt("delete Kwame, who has bookings and plan history",
                 () -> members.delete(kwame.id()));
         members.deactivate(kwame.id());
-        out.println("deactivated  Kwame instead: active = "
+        out.println(label("deactivated") + "Kwame instead: active = "
                 + members.findById(kwame.id()).orElseThrow().active());
     }
 
@@ -149,28 +156,21 @@ public final class Demo {
                 + " of 8 places taken");
 
         Booking booking = bookings.book(abena.id(), pilates);
-        out.println("created      " + booking);
-        out.println("read         " + bookings.findById(booking.id()).orElseThrow());
+        out.println(label("created") + booking);
+        out.println(label("read") + bookings.findById(booking.id()).orElseThrow());
         out.println("Abena now has " + bookings.findByMember(abena.id()).size() + " bookings");
 
         bookings.updateStatus(booking.id(), BookingStatus.ATTENDED);
-        out.println("updated      status = "
+        out.println(label("updated") + "status = "
                 + bookings.findById(booking.id()).orElseThrow().status());
 
         bookings.cancel(booking.id());
         Booking cancelled = bookings.findById(booking.id()).orElseThrow();
-        out.println("cancelled    status = " + cancelled.status()
+        out.println(label("cancelled") + "status = " + cancelled.status()
                 + ", cancelled_at set = " + (cancelled.cancelledAt() != null));
         out.println("Pilates is back to " + bookings.countActive(pilates) + " of 8");
-
-        // Deliberately bypasses BookingDao, which has no delete, to show the database refuses it.
-        attempt("hard-delete a booking", () -> {
-            String sql = "DELETE FROM booking WHERE booking_id = ?";
-            try (PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setInt(1, booking.id());
-                ps.executeUpdate();
-            }
-        });
+        out.println(label("deleted") + "by cancelling: booking history is never removed, and the"
+                + " database refuses DELETE on booking");
     }
 
     private void capacityRule() throws SQLException {
@@ -207,9 +207,9 @@ public final class Demo {
                 () -> bookings.book(kwame.id(), pilatesFeb4));
     }
 
-    private void auditTrail() throws SQLException {
+    private void auditTrail(long auditBefore) throws SQLException {
         heading("4. Audit log rows written during this demo");
-        for (AuditDao.Entry entry : audit.writtenInThisTransaction()) {
+        for (AuditDao.Entry entry : audit.writtenAfter(auditBefore)) {
             String status = entry.status() == null ? "" : entry.status();
             out.printf("  %-8s %-4s %-7s %-10s by %s%n", entry.tableName(), entry.rowKey(),
                     entry.action(), status, entry.changedBy());
@@ -232,10 +232,10 @@ public final class Demo {
         try {
             action.run();
             conn.releaseSavepoint(savepoint);
-            out.println("ALLOWED      " + what);
+            out.println(label("ALLOWED") + what);
         } catch (SQLException e) {
             conn.rollback(savepoint);
-            out.println("REFUSED      " + what + "\n" + INDENT
+            out.println(label("REFUSED") + what + "\n" + DETAIL_PREFIX
                     + "[" + e.getSQLState() + "] " + firstLine(e.getMessage()));
         }
     }
@@ -245,10 +245,10 @@ public final class Demo {
         try {
             Object result = action.run();
             conn.releaseSavepoint(savepoint);
-            out.println("ALLOWED      " + what + "\n" + INDENT + result);
+            out.println(label("ALLOWED") + what + "\n" + DETAIL_PREFIX + result);
         } catch (BookingRefusedException e) {
             conn.rollback(savepoint);
-            out.println("REFUSED      " + what + "\n" + INDENT
+            out.println(label("REFUSED") + what + "\n" + DETAIL_PREFIX
                     + e.reason() + ": " + firstLine(e.getMessage()));
         }
     }
@@ -273,9 +273,13 @@ public final class Demo {
                 .id();
     }
 
-    // Africa/Accra is UTC+0 all year.
+    /** A class start time in the studio's own timezone. */
     private static OffsetDateTime at(int year, int month, int day, int hour) {
-        return OffsetDateTime.of(year, month, day, hour, 0, 0, 0, ZoneOffset.UTC);
+        return ZonedDateTime.of(year, month, day, hour, 0, 0, 0, STUDIO_ZONE).toOffsetDateTime();
+    }
+
+    private static String label(String word) {
+        return String.format("%-" + LABEL_WIDTH + "s", word);
     }
 
     private static String firstLine(String message) {

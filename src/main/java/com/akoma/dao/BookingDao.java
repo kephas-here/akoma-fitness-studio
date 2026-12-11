@@ -72,9 +72,10 @@ public class BookingDao {
     }
 
     public int countActive(int sessionId) throws SQLException {
-        String sql = "SELECT count(*) FROM booking WHERE session_id = ? AND status <> 'CANCELLED'";
+        String sql = "SELECT count(*) FROM booking WHERE session_id = ? AND status <> ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, sessionId);
+            ps.setString(2, BookingStatus.CANCELLED.name());
             try (ResultSet rs = ps.executeQuery()) {
                 JdbcRows.requireRow(rs, "count of active bookings");
                 return rs.getInt(1);
@@ -82,16 +83,23 @@ public class BookingDao {
         }
     }
 
-    // Setting a cancelled booking back to BOOKED needs a free place, so it can be refused.
+    /**
+     * Sets a status other than CANCELLED (use {@link #cancel} for that). The schema only allows
+     * cancelled_at on a CANCELLED booking, so it is cleared only when a booking leaves CANCELLED;
+     * that move needs a free place again and can be refused.
+     */
     public boolean updateStatus(int bookingId, BookingStatus status)
             throws SQLException, BookingRefusedException {
         if (status == BookingStatus.CANCELLED) {
             return cancel(bookingId);
         }
-        String sql = "UPDATE booking SET status = ?, cancelled_at = NULL WHERE booking_id = ?";
+        String sql = "UPDATE booking SET status = ?, "
+                + "cancelled_at = CASE WHEN status = ? THEN NULL ELSE cancelled_at END "
+                + "WHERE booking_id = ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, status.name());
-            ps.setInt(2, bookingId);
+            ps.setString(2, BookingStatus.CANCELLED.name());
+            ps.setInt(3, bookingId);
             return ps.executeUpdate() == 1;
         } catch (SQLException e) {
             throw BookingRefusedException.from(e);
@@ -112,10 +120,12 @@ public class BookingDao {
     }
 
     public boolean cancel(int bookingId) throws SQLException {
-        String sql = "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() "
-                + "WHERE booking_id = ? AND status <> 'CANCELLED'";
+        String sql = "UPDATE booking SET status = ?, cancelled_at = now() "
+                + "WHERE booking_id = ? AND status <> ?";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
-            ps.setInt(1, bookingId);
+            ps.setString(1, BookingStatus.CANCELLED.name());
+            ps.setInt(2, bookingId);
+            ps.setString(3, BookingStatus.CANCELLED.name());
             return ps.executeUpdate() == 1;
         }
     }
