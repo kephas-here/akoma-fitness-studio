@@ -1,0 +1,36 @@
+Business-rule checks: each statement tries something the schema must allow or refuse.
+Run 2026-12-11 against PostgreSQL 18.7 (Neon) after a fresh load of sql/schema.sql and sql/seed.sql.
+PASS means the database allowed or refused it as expected; the text after -> is the database's own message.
+
+--- rules (each check runs in its own transaction, rolled back afterwards) ---
+PASS  9th booking on a full 8-place session is refused  -> Session 6 is full (8 of 8 places taken)
+PASS  cancelling a seat frees it, then a new booking fits
+PASS  re-activating a cancelled booking on a full session is refused  -> Session 6 is full (8 of 8 places taken)
+PASS  moving a booking into a full session is refused  -> Session 6 is full (8 of 8 places taken)
+PASS  BOOKED -> ATTENDED on a full session is fine
+PASS  same member, same session twice is refused (any email case)  -> duplicate key value violates unique constraint "booking_one_active_per_member"
+PASS  rebooking after cancelling is allowed
+PASS  CANCELLED without cancelled_at is refused  -> new row for relation "booking" violates check constraint "booking_check"
+PASS  capacity can't drop below seats taken  -> Session 6 already has 8 active bookings; capacity can't be 7
+PASS  capacity can't exceed the room size  -> Capacity 11 exceeds the room's maximum of 10
+PASS  email is unique ignoring case  -> duplicate key value violates unique constraint "member_email_key"
+PASS  two plans at once for one member is refused  -> conflicting key value violates exclusion constraint "membership_member_id_daterange_excl"
+PASS  closing a plan and opening a new one is fine
+PASS  two prices at once for one plan is refused  -> conflicting key value violates exclusion constraint "plan_price_plan_id_daterange_excl"
+PASS  trainer can't lead two overlapping sessions  -> conflicting key value violates exclusion constraint "class_session_trainer_id_tstzrange_excl"
+PASS  room can't host two overlapping sessions  -> conflicting key value violates exclusion constraint "class_session_room_id_tstzrange_excl"
+PASS  virtual session: link, no room, same capacity rules  -> Session 23 is full (1 of 1 places taken)
+PASS  two virtual sessions at the same time don't clash on room
+PASS  virtual session with a room is refused  -> new row for relation "class_session" violates check constraint "class_session_check1"
+PASS  in-person session without a room is refused  -> new row for relation "class_session" violates check constraint "class_session_check1"
+PASS  deleting a booking is refused  -> DELETE on booking is not allowed: cancel the booking instead
+PASS  deleting a member with bookings is refused  -> update or delete on table "member" violates RESTRICT setting of foreign key constraint "membership_member_id_fkey" on table "membership"
+PASS  deleting plan history is refused  -> DELETE on membership is not allowed: close the period with valid_to instead
+PASS  editing the audit log is refused  -> UPDATE on audit_log is not allowed: the audit log is append-only
+
+--- audit trail names the staff member ---
+Esi (staff_id 2) cancels booking 30 inside a transaction that is rolled back afterwards; audit_log gets:
+  booking 30  UPDATE  BOOKED -> CANCELLED  changed_by = Esi
+The 136 audit rows written by the seed load have no staff member: they are the system's own changes.
+
+24 passed, 0 failed

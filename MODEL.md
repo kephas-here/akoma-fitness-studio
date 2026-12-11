@@ -1,7 +1,7 @@
 # Akoma Fitness Studio: Data Model
 
 Draft model and ambiguity log for the modelling check-in. Written **before** any schema.
-Target database: PostgreSQL 17. "Today" is **2025-02-28**, so "last month" is February 2025.
+Target database: PostgreSQL 17 or later (the committed results were produced on Neon, PostgreSQL 18.7). "Today" is **2025-02-28**, so "last month" is February 2025.
 
 ---
 
@@ -112,7 +112,7 @@ All `ON UPDATE` actions are left at the default (`NO ACTION`), because surrogate
 - **Plan history:** `membership` has one row per period on a plan. "Which plan was Yaa on, on 2025-02-01?" is the row whose `[valid_from, valid_to)` range contains that date. A plan change closes the current row (`valid_to = change date`) and opens a new one, with the staff member who recorded it.
 - **Price history:** `plan_price` works the same way. Combined with `membership`, it says what a member *should* have been charged on any date.
 - **Booking history:** bookings are never deleted. Cancelling sets `status` and `cancelled_at`.
-- **Who changed what:** triggers on `booking`, `plan_price`, `membership` and `class_session` write old and new rows as `jsonb` to `audit_log`. The application tells the database who is acting with `SET LOCAL app.staff_id = …` inside each transaction, and the trigger reads it.
+- **Who changed what:** triggers on `booking`, `plan_price`, `membership`, `class_session` and `member_note` write old and new rows as `jsonb` to `audit_log`. The application tells the database who is acting with `SET LOCAL app.staff_id = …` inside each transaction, and the trigger reads it.
 
 ---
 

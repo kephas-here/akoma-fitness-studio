@@ -1,0 +1,55 @@
+Least-privilege role checks (sql/roles.sql): each check runs as one role with SET LOCAL ROLE inside a
+transaction that is rolled back, so the data is unchanged afterwards (see the last lines).
+Run 2026-12-11 against PostgreSQL 18.7 (Neon) after sql/schema.sql, sql/seed.sql and sql/roles.sql.
+PASS means the role was allowed what it should be allowed, or refused what it should be refused.
+
+(node:7740) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+--- front desk
+PASS  front_desk book a member into a class (capacity trigger still runs)   -> {"booking_id":115}
+PASS  front_desk overbooking is still refused                               -> Session 6 is full (8 of 8 places taken)
+PASS  front_desk cancel a booking
+PASS  front_desk read member contact details                                -> {"email":"abena.o@example.com","phone":"0209990003"}
+PASS  front_desk record a plan change
+PASS  front_desk health notes visible                                       -> {"health_notes":"0"}
+PASS  front_desk other notes visible                                        -> {"other_notes":"3"}
+PASS  front_desk delete a booking                                           -> permission denied for table booking
+PASS  front_desk delete a member                                            -> permission denied for table member
+PASS  front_desk change a price                                             -> permission denied for table plan_price
+PASS  front_desk change a session's capacity                                -> permission denied for table class_session
+PASS  front_desk read the audit log                                         -> permission denied for table audit_log
+PASS  front_desk forge an audit entry                                       -> permission denied for table audit_log
+PASS  front_desk answer Q3-Q5 (lapsed members, Kwame, Yaa)
+--- trainer
+PASS  trainer    see who is booked, by name
+PASS  trainer    mark attendance
+PASS  trainer    health notes visible                                       -> {"health_notes":"3"}
+PASS  trainer    read member emails/phones                                  -> permission denied for table member
+PASS  trainer    book a member                                              -> permission denied for table booking
+PASS  trainer    cancel a booking (cancelled_at not allowed)                -> permission denied for table booking
+PASS  trainer    read prices                                                -> permission denied for table plan_price
+PASS  trainer    read plan history                                          -> permission denied for table membership
+--- reporting
+PASS  reporting  answer Q1 (how full)
+PASS  reporting  answer Q2 (trainer ranking)
+PASS  reporting  change any data                                            -> permission denied for table booking
+PASS  reporting  read contact details                                       -> permission denied for table member
+PASS  reporting  read notes                                                 -> permission denied for table member_note
+--- owner
+PASS  owner      change a price (close old period, open new)
+PASS  owner      read the audit log                                         -> {"audit_rows":"136"}
+PASS  owner      health notes visible                                       -> {"health_notes":"3"}
+PASS  owner      edit the audit log                                         -> permission denied for table audit_log
+PASS  owner      delete a booking (history trigger)                         -> DELETE on booking is not allowed: cancel the booking instead
+--- audit is still written for every role
+PASS  front desk cancel written to audit log -> {"action":"UPDATE","status":"CANCELLED","by":"Esi"}
+
+data after tests: { bookings: '93', audit: '136', prices: '3' }
+33 passed, 0 failed

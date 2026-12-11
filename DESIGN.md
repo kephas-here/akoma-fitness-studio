@@ -19,7 +19,7 @@ So the database enforces it:
 - **The race for the last place:** the lock makes two people booking the last place at the same moment
   run one after the other. This was tested on the Neon database with two connections. The second
   connection waited until the first committed, then was refused with "Session 6 is full (8 of 8
-  places taken)".
+  places taken)". Output: [docs/results/race-check.txt](docs/results/race-check.txt).
 - **Other rules are constraints:**
   - one active booking per member per session (partial unique index)
   - one email per member, ignoring capitals (`citext UNIQUE`)
@@ -66,7 +66,8 @@ room. Capacity stays on the session, so:
 - **Reports and plans:** all five business queries and the plan history work as they are.
 
 Launching virtual classes is an `INSERT`, not a migration. This was tested: a virtual session with 1
-place accepted one booking and refused the second.
+place accepted one booking and refused the second (the "virtual session" lines in
+[docs/results/rules-check.txt](docs/results/rules-check.txt)).
 
 Alternatives considered and rejected:
 
@@ -133,7 +134,7 @@ Each member of staff logs in as their own user, which belongs to one role:
 ### How it was tested
 
 On the Neon database, 33 checks ran as each role (`SET ROLE`), each inside a transaction that was rolled
-back. Examples:
+back. Full output: [docs/results/roles-check.txt](docs/results/roles-check.txt). Examples:
 
 - **Front desk:** books a class, but overbooking is still refused ("Session 6 is full"). Sees 3 notes and
   0 of the 3 health notes. Gets "permission denied" when trying to delete a booking, change a price or

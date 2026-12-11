@@ -1,0 +1,12 @@
+Last-seat race test: two connections book the final seat of the same session at once.
+Run 2026-12-11 against PostgreSQL 18.7 (Neon), in a throwaway schema loaded from sql/schema.sql and sql/seed.sql.
+Booking 86 is cancelled first so the Strength session on 2025-02-07 has exactly one free seat (7 of 8).
+Connection A inserts and holds its transaction open; connection B inserts for the same session.
+
+A booked the last seat (not committed yet)
+after 2s, is B still waiting on the lock? true
+A committed
+B refused: Session 6 is full (8 of 8 places taken)
+active bookings in the session: 8 of 8
+race_test schema removed: true
+public schema untouched: { bookings: '93', audit: '136' }
