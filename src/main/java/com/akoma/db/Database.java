@@ -15,23 +15,35 @@ public final class Database {
     private Database() {
     }
 
+    /** True when all three settings are present, so tests can skip without a database. */
+    public static boolean isConfigured() {
+        return isSet("DB_URL") && isSet("DB_USER") && isSet("DB_PASSWORD");
+    }
+
     public static Connection connect() throws SQLException {
-        return DriverManager.getConnection(require("DB_URL"), require("DB_USER"), require("DB_PASSWORD"));
+        return DriverManager.getConnection(
+                require("DB_URL"), require("DB_USER"), require("DB_PASSWORD"));
     }
 
     /** Names the staff member for the audit log, for the current transaction only. */
     public static void actAs(Connection connection, int staffId) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement("SELECT set_config('app.staff_id', ?, true)")) {
+        String sql = "SELECT set_config('app.staff_id', ?, true)";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, Integer.toString(staffId));
             ps.execute();
         }
     }
 
-    private static String require(String key) {
+    private static boolean isSet(String key) {
         String value = ENV.get(key);
-        if (value == null || value.isBlank()) {
-            throw new IllegalStateException(key + " is not set: copy .env.example to .env and fill it in.");
+        return value != null && !value.isBlank();
+    }
+
+    private static String require(String key) {
+        if (!isSet(key)) {
+            throw new SetupException(
+                    key + " is not set: copy .env.example to .env and fill it in.");
         }
-        return value;
+        return ENV.get(key);
     }
 }

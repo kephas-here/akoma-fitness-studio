@@ -1,150 +1,218 @@
 package com.akoma;
 
+import com.akoma.dao.AuditDao;
 import com.akoma.dao.BookingDao;
 import com.akoma.dao.BookingRefusedException;
+import com.akoma.dao.LookupDao;
 import com.akoma.dao.MemberDao;
 import com.akoma.db.Database;
+import com.akoma.db.SetupException;
 import com.akoma.model.Booking;
 import com.akoma.model.BookingStatus;
 import com.akoma.model.Member;
 
+import java.io.PrintStream;
+import java.lang.System.Logger.Level;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
-import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Objects;
 
-/** Runs in one transaction and rolls back at the end, unless started with --commit. */
+/**
+ * Walks through member and booking CRUD and the capacity rule in one transaction, then rolls
+ * back unless started with --commit. Demo output goes to the stream passed in; failures go to
+ * the logger, and only {@link #main} turns them into an exit code.
+ */
 public final class Demo {
 
-    public static void main(String[] args) throws Exception {
-        boolean commit = args.length > 0 && args[0].equals("--commit");
+    static final int EXIT_OK = 0;
+    static final int EXIT_DATABASE_ERROR = 1;
+    static final int EXIT_USAGE_OR_SETUP = 2;
 
-        try (Connection conn = Database.connect()) {
-            conn.setAutoCommit(false);
-            System.out.println("Connected to " + conn.getMetaData().getDatabaseProductName()
-                    + " " + conn.getMetaData().getDatabaseProductVersion());
-            Database.actAs(conn, staffId(conn, "Esi"));
+    private static final System.Logger LOG = System.getLogger(Demo.class.getName());
+    private static final String COMMIT_FLAG = "--commit";
+    private static final String INDENT = "             -> ";
 
-            MemberDao members = new MemberDao(conn);
-            BookingDao bookings = new BookingDao(conn);
+    private final Connection conn;
+    private final PrintStream out;
+    private final MemberDao members;
+    private final BookingDao bookings;
+    private final LookupDao lookups;
+    private final AuditDao audit;
 
-            memberCrud(conn, members);
-            bookingCrud(conn, members, bookings);
-            capacityRule(conn, members, bookings);
-            auditTrail(conn);
+    Demo(Connection conn, PrintStream out) {
+        this.conn = Objects.requireNonNull(conn, "conn");
+        this.out = Objects.requireNonNull(out, "out");
+        this.members = new MemberDao(conn);
+        this.bookings = new BookingDao(conn);
+        this.lookups = new LookupDao(conn);
+        this.audit = new AuditDao(conn);
+    }
 
-            if (commit) {
-                conn.commit();
-                System.out.println("\nCommitted.");
-            } else {
-                conn.rollback();
-                System.out.println("\nRolled back: the data is unchanged (use --commit to keep the changes).");
-            }
+    public static void main(String[] args) {
+        int exitCode = run(args, System.out);
+        if (exitCode != EXIT_OK) {
+            System.exit(exitCode);
         }
     }
 
-    private static void memberCrud(Connection conn, MemberDao members) throws SQLException {
+    static int run(String[] args, PrintStream out) {
+        if (args.length > 1 || (args.length == 1 && !args[0].equals(COMMIT_FLAG))) {
+            LOG.log(Level.WARNING, "Unknown arguments {0}; the only option is {1}",
+                    String.join(" ", args), COMMIT_FLAG);
+            return EXIT_USAGE_OR_SETUP;
+        }
+        boolean commit = args.length == 1;
+
+        // Closing a connection with an open transaction rolls it back, so a failure leaves
+        // the data unchanged.
+        try (Connection conn = Database.connect()) {
+            conn.setAutoCommit(false);
+            new Demo(conn, out).walkThrough();
+            if (commit) {
+                conn.commit();
+                out.println("\nCommitted.");
+            } else {
+                conn.rollback();
+                out.println("\nRolled back: the data is unchanged "
+                        + "(use " + COMMIT_FLAG + " to keep the changes).");
+            }
+            return EXIT_OK;
+        } catch (SetupException e) {
+            LOG.log(Level.ERROR, "Setup problem: " + e.getMessage());
+            return EXIT_USAGE_OR_SETUP;
+        } catch (SQLException e) {
+            LOG.log(Level.ERROR, "Database error [" + e.getSQLState() + "]", e);
+            return EXIT_DATABASE_ERROR;
+        } catch (BookingRefusedException e) {
+            LOG.log(Level.ERROR, "A booking the demo expects to succeed was refused: "
+                    + e.reason(), e);
+            return EXIT_DATABASE_ERROR;
+        }
+    }
+
+    private void walkThrough() throws SQLException, BookingRefusedException {
+        out.println("Connected to " + conn.getMetaData().getDatabaseProductName()
+                + " " + conn.getMetaData().getDatabaseProductVersion());
+        int esi = lookups.staffIdByName("Esi").orElseThrow(
+                () -> new SetupException("No staff member called Esi: run seed.sql first"));
+        Database.actAs(conn, esi);
+
+        memberCrud();
+        bookingCrud();
+        capacityRule();
+        auditTrail();
+    }
+
+    private void memberCrud() throws SQLException {
         heading("1. Member: create, read, update, delete");
 
         Member adwoa = members.create(Member.newMember(
                 "Adwoa Boakye", "adwoa.b@example.com", "0244123456", LocalDate.of(2025, 2, 28)));
-        System.out.println("created      " + adwoa);
-        System.out.println("read by id   " + members.findById(adwoa.id()).orElseThrow());
-        System.out.println("read by email 'ADWOA.B@EXAMPLE.COM' -> "
-                + members.findByEmail("ADWOA.B@EXAMPLE.COM").map(Member::fullName).orElse("not found"));
-        System.out.println("all members  " + members.findAll().size());
+        out.println("created      " + adwoa);
+        out.println("read by id   " + members.findById(adwoa.id()).orElseThrow());
+        String foundName = members.findByEmail("ADWOA.B@EXAMPLE.COM")
+                .map(Member::fullName).orElse("not found");
+        out.println("read by email 'ADWOA.B@EXAMPLE.COM' -> " + foundName);
+        out.println("all members  " + members.findAll().size());
 
         members.update(adwoa.withPhone("0555000111"));
-        System.out.println("updated      phone is now " + members.findById(adwoa.id()).orElseThrow().phone());
+        boolean phoneChanged = "0555000111".equals(
+                members.findById(adwoa.id()).orElseThrow().phone());
+        out.println("updated      phone changed = " + phoneChanged);
 
-        attempt(conn, "create a second member with the same email in different case", () ->
-                members.create(Member.newMember("Someone Else", "Adwoa.B@Example.com", null, null)));
+        Member sameEmail = Member.newMember("Someone Else", "Adwoa.B@Example.com", null, null);
+        attempt("create a second member with the same email in different case",
+                () -> members.create(sameEmail));
 
-        System.out.println("deleted      " + members.delete(adwoa.id()) + " (no history yet, so a real delete is allowed)");
+        out.println("deleted      " + members.delete(adwoa.id())
+                + " (no history yet, so a real delete is allowed)");
 
-        Member kwame = members.findByEmail("kwame.o@example.com").orElseThrow();
-        attempt(conn, "delete Kwame, who has bookings and plan history", () -> members.delete(kwame.id()));
+        Member kwame = member("kwame.o@example.com");
+        attempt("delete Kwame, who has bookings and plan history",
+                () -> members.delete(kwame.id()));
         members.deactivate(kwame.id());
-        System.out.println("deactivated  Kwame instead: active = " + members.findById(kwame.id()).orElseThrow().active());
+        out.println("deactivated  Kwame instead: active = "
+                + members.findById(kwame.id()).orElseThrow().active());
     }
 
-    private static void bookingCrud(Connection conn, MemberDao members, BookingDao bookings) throws Exception {
+    private void bookingCrud() throws SQLException, BookingRefusedException {
         heading("2. Booking: create, read, update, delete (cancel)");
 
-        Member abena = members.findByEmail("abena.o@example.com").orElseThrow();
-        int pilates = sessionId(conn, "Pilates", at(2025, 2, 24, 7));
-        System.out.println("Pilates Mon 24 Feb 07:00 has " + bookings.countActive(pilates) + " of 8 places taken");
+        Member abena = member("abena.o@example.com");
+        int pilates = session("Pilates", at(2025, 2, 24, 7));
+        out.println("Pilates Mon 24 Feb 07:00 has " + bookings.countActive(pilates)
+                + " of 8 places taken");
 
-        Booking b = bookings.book(abena.id(), pilates);
-        System.out.println("created      " + b);
-        System.out.println("read         " + bookings.findById(b.id()).orElseThrow());
-        System.out.println("Abena now has " + bookings.findByMember(abena.id()).size() + " bookings");
+        Booking booking = bookings.book(abena.id(), pilates);
+        out.println("created      " + booking);
+        out.println("read         " + bookings.findById(booking.id()).orElseThrow());
+        out.println("Abena now has " + bookings.findByMember(abena.id()).size() + " bookings");
 
-        bookings.updateStatus(b.id(), BookingStatus.ATTENDED);
-        System.out.println("updated      status = " + bookings.findById(b.id()).orElseThrow().status());
+        bookings.updateStatus(booking.id(), BookingStatus.ATTENDED);
+        out.println("updated      status = "
+                + bookings.findById(booking.id()).orElseThrow().status());
 
-        bookings.cancel(b.id());
-        Booking cancelled = bookings.findById(b.id()).orElseThrow();
-        System.out.println("cancelled    status = " + cancelled.status() + ", cancelled_at set = " + (cancelled.cancelledAt() != null));
-        System.out.println("Pilates is back to " + bookings.countActive(pilates) + " of 8");
+        bookings.cancel(booking.id());
+        Booking cancelled = bookings.findById(booking.id()).orElseThrow();
+        out.println("cancelled    status = " + cancelled.status()
+                + ", cancelled_at set = " + (cancelled.cancelledAt() != null));
+        out.println("Pilates is back to " + bookings.countActive(pilates) + " of 8");
 
-        attempt(conn, "hard-delete a booking", () -> {
-            try (PreparedStatement ps = conn.prepareStatement("DELETE FROM booking WHERE booking_id = ?")) {
-                ps.setInt(1, b.id());
+        // Deliberately bypasses BookingDao, which has no delete, to show the database refuses it.
+        attempt("hard-delete a booking", () -> {
+            String sql = "DELETE FROM booking WHERE booking_id = ?";
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, booking.id());
                 ps.executeUpdate();
             }
         });
     }
 
-    private static void capacityRule(Connection conn, MemberDao members, BookingDao bookings) throws Exception {
+    private void capacityRule() throws SQLException {
         heading("3. The rule: a class can never be booked past capacity");
 
-        int strength = sessionId(conn, "Strength", at(2025, 2, 7, 12));
-        System.out.println("Strength Fri 7 Feb 12:00 (overbooked in the spreadsheet): "
+        int strength = session("Strength", at(2025, 2, 7, 12));
+        out.println("Strength Fri 7 Feb 12:00 (overbooked in the spreadsheet): "
                 + bookings.countActive(strength) + " of 8 places taken");
 
-        Member esiQuaye = members.findByEmail("esi.q@example.com").orElseThrow();
-        Member kojo = members.findByEmail("kojo.a@example.com").orElseThrow();
-        Member ama = members.findByEmail("ama.d@example.com").orElseThrow();
+        Member esiQuaye = member("esi.q@example.com");
+        Member kojo = member("kojo.a@example.com");
+        Member ama = member("ama.d@example.com");
+        Member kwame = member("kwame.o@example.com");
 
-        tryBook(conn, bookings, "Esi Quaye (the 9th booking from the spreadsheet)", esiQuaye.id(), strength);
+        refusable("book Esi Quaye (the 9th booking from the spreadsheet)",
+                () -> bookings.book(esiQuaye.id(), strength));
 
-        int amasBooking = bookings.findByMember(ama.id()).stream()
-                .filter(x -> x.sessionId() == strength).findFirst().orElseThrow().id();
+        int amasBooking = bookingOf(ama.id(), strength);
         bookings.cancel(amasBooking);
-        System.out.println("Ama cancels her place -> " + bookings.countActive(strength) + " of 8");
+        out.println("Ama cancels her place -> " + bookings.countActive(strength) + " of 8");
 
-        tryBook(conn, bookings, "Kojo, now that a place is free", kojo.id(), strength);
-        tryBook(conn, bookings, "Esi Quaye again, now that it's full", esiQuaye.id(), strength);
+        refusable("book Kojo, now that a place is free",
+                () -> bookings.book(kojo.id(), strength));
+        refusable("book Esi Quaye again, now that it's full",
+                () -> bookings.book(esiQuaye.id(), strength));
+        refusable("Ama takes her cancelled place back",
+                () -> bookings.updateStatus(amasBooking, BookingStatus.BOOKED));
 
-        attempt(conn, "Ama takes her cancelled place back", () -> {
-            try {
-                bookings.updateStatus(amasBooking, BookingStatus.BOOKED);
-            } catch (BookingRefusedException e) {
-                throw (SQLException) e.getCause();
-            }
-        });
-
-        Member kwame = members.findByEmail("kwame.o@example.com").orElseThrow();
-        tryBook(conn, bookings, "Kwame into Pilates 4 Feb, which he already booked (duplicate row 95)",
-                kwame.id(), sessionId(conn, "Pilates", at(2025, 2, 4, 12)));
+        int pilatesFeb4 = session("Pilates", at(2025, 2, 4, 12));
+        int kwamesPilates = bookingOf(kwame.id(), pilatesFeb4);
+        refusable("move Kwame's Pilates 4 Feb booking into the full Strength class",
+                () -> bookings.moveToSession(kwamesPilates, strength));
+        refusable("book Kwame into Pilates 4 Feb, which he already booked (row 95)",
+                () -> bookings.book(kwame.id(), pilatesFeb4));
     }
 
-    private static void auditTrail(Connection conn) throws SQLException {
+    private void auditTrail() throws SQLException {
         heading("4. Audit log rows written during this demo");
-        String sql = "SELECT a.table_name, a.row_pk, a.action, a.new_data ->> 'status', s.full_name "
-                + "FROM audit_log a LEFT JOIN staff s ON s.staff_id = a.changed_by_staff_id "
-                + "WHERE a.changed_at = now() ORDER BY a.audit_id";
-        try (PreparedStatement ps = conn.prepareStatement(sql);
-             ResultSet rs = ps.executeQuery()) {
-            while (rs.next()) {
-                System.out.printf("  %-8s %-4s %-7s %-10s by %s%n", rs.getString(1), rs.getString(2),
-                        rs.getString(3), rs.getString(4) == null ? "" : rs.getString(4), rs.getString(5));
-            }
+        for (AuditDao.Entry entry : audit.writtenInThisTransaction()) {
+            String status = entry.status() == null ? "" : entry.status();
+            out.printf("  %-8s %-4s %-7s %-10s by %s%n", entry.tableName(), entry.rowKey(),
+                    entry.action(), status, entry.changedBy());
         }
     }
 
@@ -153,74 +221,70 @@ public final class Demo {
         void run() throws SQLException;
     }
 
-    // A failed statement aborts a PostgreSQL transaction, so expected refusals run inside a savepoint.
-    private static void attempt(Connection conn, String what, SqlAction action) throws SQLException {
-        Savepoint sp = conn.setSavepoint();
+    @FunctionalInterface
+    private interface BookingAction {
+        Object run() throws SQLException, BookingRefusedException;
+    }
+
+    // A failed statement aborts a PostgreSQL transaction, so expected refusals run in a savepoint.
+    private void attempt(String what, SqlAction action) throws SQLException {
+        Savepoint savepoint = conn.setSavepoint();
         try {
             action.run();
-            conn.releaseSavepoint(sp);
-            System.out.println("ALLOWED      " + what);
+            conn.releaseSavepoint(savepoint);
+            out.println("ALLOWED      " + what);
         } catch (SQLException e) {
-            conn.rollback(sp);
-            System.out.println("REFUSED      " + what + "\n             -> [" + e.getSQLState() + "] " + firstLine(e));
+            conn.rollback(savepoint);
+            out.println("REFUSED      " + what + "\n" + INDENT
+                    + "[" + e.getSQLState() + "] " + firstLine(e.getMessage()));
         }
     }
 
-    private static void tryBook(Connection conn, BookingDao bookings, String who, int memberId, int sessionId)
-            throws SQLException {
-        Savepoint sp = conn.setSavepoint();
+    private void refusable(String what, BookingAction action) throws SQLException {
+        Savepoint savepoint = conn.setSavepoint();
         try {
-            Booking b = bookings.book(memberId, sessionId);
-            conn.releaseSavepoint(sp);
-            System.out.println("BOOKED       " + who + " -> booking " + b.id() + " (" + bookings.countActive(sessionId) + " of 8)");
+            Object result = action.run();
+            conn.releaseSavepoint(savepoint);
+            out.println("ALLOWED      " + what + "\n" + INDENT + result);
         } catch (BookingRefusedException e) {
-            conn.rollback(sp);
-            System.out.println("REFUSED      " + who + "\n             -> " + e.reason() + ": " + firstLine((SQLException) e.getCause()));
+            conn.rollback(savepoint);
+            out.println("REFUSED      " + what + "\n" + INDENT
+                    + e.reason() + ": " + firstLine(e.getMessage()));
         }
     }
 
-    private static int staffId(Connection conn, String name) throws SQLException {
-        try (PreparedStatement ps = conn.prepareStatement("SELECT staff_id FROM staff WHERE full_name = ?")) {
-            ps.setString(1, name);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalStateException("No staff member called " + name + ": run seed.sql first");
-                }
-                return rs.getInt(1);
-            }
-        }
+    private Member member(String email) throws SQLException {
+        return members.findByEmail(email).orElseThrow(() -> new SetupException(
+                "No member with email " + email + ": run seed.sql first"));
     }
 
-    private static int sessionId(Connection conn, String className, OffsetDateTime startsAt) throws SQLException {
-        String sql = "SELECT cs.session_id FROM class_session cs "
-                + "JOIN class_type ct ON ct.class_type_id = cs.class_type_id WHERE ct.name = ? AND cs.starts_at = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, className);
-            ps.setObject(2, startsAt);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (!rs.next()) {
-                    throw new IllegalStateException("No " + className + " session at " + startsAt);
-                }
-                return rs.getInt(1);
-            }
-        }
+    private int session(String className, OffsetDateTime startsAt) throws SQLException {
+        return lookups.sessionIdAt(className, startsAt).orElseThrow(() ->
+                new SetupException("No " + className + " session at " + startsAt
+                        + ": run seed.sql first"));
+    }
+
+    private int bookingOf(int memberId, int sessionId) throws SQLException {
+        return bookings.findByMember(memberId).stream()
+                .filter(booking -> booking.sessionId() == sessionId)
+                .findFirst()
+                .orElseThrow(() -> new SetupException(
+                        "Member " + memberId + " has no booking in session " + sessionId))
+                .id();
     }
 
     // Africa/Accra is UTC+0 all year.
-    private static OffsetDateTime at(int y, int m, int d, int hour) {
-        return OffsetDateTime.of(y, m, d, hour, 0, 0, 0, ZoneOffset.UTC);
+    private static OffsetDateTime at(int year, int month, int day, int hour) {
+        return OffsetDateTime.of(year, month, day, hour, 0, 0, 0, ZoneOffset.UTC);
     }
 
-    private static String firstLine(SQLException e) {
-        String msg = e.getMessage() == null ? "" : e.getMessage();
-        int nl = msg.indexOf('\n');
-        return (nl < 0 ? msg : msg.substring(0, nl)).replaceFirst("^ERROR: ", "");
+    private static String firstLine(String message) {
+        String text = message == null ? "" : message;
+        int newline = text.indexOf('\n');
+        return (newline < 0 ? text : text.substring(0, newline)).replaceFirst("^ERROR: ", "");
     }
 
-    private static void heading(String title) {
-        System.out.println("\n=== " + title + " " + "=".repeat(Math.max(3, 70 - title.length())));
-    }
-
-    private Demo() {
+    private void heading(String title) {
+        out.println("\n=== " + title + " " + "=".repeat(Math.max(3, 70 - title.length())));
     }
 }

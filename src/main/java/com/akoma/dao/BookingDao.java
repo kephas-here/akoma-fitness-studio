@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -18,21 +19,24 @@ import java.util.Optional;
  */
 public class BookingDao {
 
-    private static final String COLUMNS = "booking_id, member_id, session_id, booked_at, status, cancelled_at";
+    private static final String COLUMNS =
+            "booking_id, member_id, session_id, booked_at, status, cancelled_at";
 
     private final Connection connection;
 
     public BookingDao(Connection connection) {
-        this.connection = connection;
+        this.connection = Objects.requireNonNull(connection, "connection");
     }
 
-    public Booking book(int memberId, int sessionId) throws SQLException, BookingRefusedException {
-        String sql = "INSERT INTO booking (member_id, session_id) VALUES (?, ?) RETURNING " + COLUMNS;
+    public Booking book(int memberId, int sessionId)
+            throws SQLException, BookingRefusedException {
+        String sql = "INSERT INTO booking (member_id, session_id) VALUES (?, ?) RETURNING "
+                + COLUMNS;
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, memberId);
             ps.setInt(2, sessionId);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                JdbcRows.requireRow(rs, "INSERT INTO booking");
                 return map(rs);
             }
         } catch (SQLException e) {
@@ -41,7 +45,8 @@ public class BookingDao {
     }
 
     public Optional<Booking> findById(int bookingId) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement("SELECT " + COLUMNS + " FROM booking WHERE booking_id = ?")) {
+        String sql = "SELECT " + COLUMNS + " FROM booking WHERE booking_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, bookingId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? Optional.of(map(rs)) : Optional.empty();
@@ -50,8 +55,9 @@ public class BookingDao {
     }
 
     public List<Booking> findByMember(int memberId) throws SQLException {
-        String sql = "SELECT b.booking_id, b.member_id, b.session_id, b.booked_at, b.status, b.cancelled_at "
-                + "FROM booking b JOIN class_session cs ON cs.session_id = b.session_id "
+        String sql = "SELECT b.booking_id, b.member_id, b.session_id, b.booked_at, b.status, "
+                + "b.cancelled_at FROM booking b "
+                + "JOIN class_session cs ON cs.session_id = b.session_id "
                 + "WHERE b.member_id = ? ORDER BY cs.starts_at, b.booking_id";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, memberId);
@@ -66,23 +72,24 @@ public class BookingDao {
     }
 
     public int countActive(int sessionId) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "SELECT count(*) FROM booking WHERE session_id = ? AND status <> 'CANCELLED'")) {
+        String sql = "SELECT count(*) FROM booking WHERE session_id = ? AND status <> 'CANCELLED'";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, sessionId);
             try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
+                JdbcRows.requireRow(rs, "count of active bookings");
                 return rs.getInt(1);
             }
         }
     }
 
     // Setting a cancelled booking back to BOOKED needs a free place, so it can be refused.
-    public boolean updateStatus(int bookingId, BookingStatus status) throws SQLException, BookingRefusedException {
+    public boolean updateStatus(int bookingId, BookingStatus status)
+            throws SQLException, BookingRefusedException {
         if (status == BookingStatus.CANCELLED) {
             return cancel(bookingId);
         }
-        try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE booking SET status = ?, cancelled_at = NULL WHERE booking_id = ?")) {
+        String sql = "UPDATE booking SET status = ?, cancelled_at = NULL WHERE booking_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setString(1, status.name());
             ps.setInt(2, bookingId);
             return ps.executeUpdate() == 1;
@@ -91,8 +98,11 @@ public class BookingDao {
         }
     }
 
-    public boolean moveToSession(int bookingId, int newSessionId) throws SQLException, BookingRefusedException {
-        try (PreparedStatement ps = connection.prepareStatement("UPDATE booking SET session_id = ? WHERE booking_id = ?")) {
+    // Moving into a full session is refused like a new booking would be.
+    public boolean moveToSession(int bookingId, int newSessionId)
+            throws SQLException, BookingRefusedException {
+        String sql = "UPDATE booking SET session_id = ? WHERE booking_id = ?";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, newSessionId);
             ps.setInt(2, bookingId);
             return ps.executeUpdate() == 1;
@@ -102,8 +112,9 @@ public class BookingDao {
     }
 
     public boolean cancel(int bookingId) throws SQLException {
-        try (PreparedStatement ps = connection.prepareStatement(
-                "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() WHERE booking_id = ? AND status <> 'CANCELLED'")) {
+        String sql = "UPDATE booking SET status = 'CANCELLED', cancelled_at = now() "
+                + "WHERE booking_id = ? AND status <> 'CANCELLED'";
+        try (PreparedStatement ps = connection.prepareStatement(sql)) {
             ps.setInt(1, bookingId);
             return ps.executeUpdate() == 1;
         }
