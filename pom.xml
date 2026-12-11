@@ -50,6 +50,12 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>${surefire.plugin.version}</version>
+                <configuration>
+                    <!-- RoleAccessTest runs the business queries from sql/queries.sql -->
+                    <systemPropertyVariables>
+                        <akoma.sql.dir>${project.basedir}/sql</akoma.sql.dir>
+                    </systemPropertyVariables>
+                </configuration>
             </plugin>
             <!-- mvn compile exec:java  runs the demo -->
             <plugin>

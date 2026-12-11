@@ -35,7 +35,12 @@ class RoleAccessTest {
     private static final String REPORTING = "akoma_reporting";
 
     private static final String DENIED = "permission denied";
-    private static final Path QUERIES = Path.of("sql", "queries.sql");
+    /**
+     * Maven sets akoma.sql.dir to the project's sql folder (pom.xml, surefire), so the file is
+     * found whatever the working directory. The fallback serves an IDE run from the project root.
+     */
+    private static final Path QUERIES =
+            Path.of(System.getProperty("akoma.sql.dir", "sql"), "queries.sql");
     private static final String STRENGTH_FEB_7 =
             "(SELECT session_id FROM class_session WHERE starts_at = '2025-02-07 12:00+00')";
     private static final String PILATES_FEB_24 =
@@ -104,7 +109,8 @@ class RoleAccessTest {
 
     static Stream<Case> cases() throws IOException {
         String queries = Files.readString(QUERIES);
-        String questions1And2 = between(queries, "-- Q1.", "-- Q3.");
+        String question1 = between(queries, "-- Q1.", "-- Q2.");
+        String question2 = between(queries, "-- Q2.", "-- Q3.");
         String questions3To5 = between(queries, "-- Q3.", null);
         return Stream.of(
                 allowed(FRONT_DESK, "book a member (the capacity rule still runs)",
@@ -153,7 +159,8 @@ class RoleAccessTest {
                 refused(TRAINER, "read prices", DENIED, "SELECT * FROM plan_price"),
                 refused(TRAINER, "read plan history", DENIED, "SELECT * FROM membership"),
 
-                allowed(REPORTING, "answer Q1 and Q2", questions1And2),
+                allowed(REPORTING, "answer Q1 (how full each class was)", question1),
+                allowed(REPORTING, "answer Q2 (most-booked trainers)", question2),
                 refused(REPORTING, "change any data", DENIED,
                         "UPDATE booking SET status = 'ATTENDED' WHERE booking_id = 1"),
                 refused(REPORTING, "read contact details", DENIED, "SELECT phone FROM member"),
