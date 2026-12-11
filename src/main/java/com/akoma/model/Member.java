@@ -1,7 +1,6 @@
 package com.akoma.model;
 
 import java.time.LocalDate;
-import java.util.Objects;
 
 /**
  * A member. {@code id} is an {@code Integer} because it is null until the member has been
@@ -11,11 +10,11 @@ public record Member(Integer id, String fullName, String email, String phone,
                      LocalDate joinedOn, boolean active) {
 
     public Member {
-        Objects.requireNonNull(fullName, "fullName");
-        Objects.requireNonNull(email, "email");
-        Objects.requireNonNull(joinedOn, "joinedOn");
-        if (fullName.isBlank() || email.isBlank()) {
+        if (fullName == null || fullName.isBlank() || email == null || email.isBlank()) {
             throw new IllegalArgumentException("A member needs a name and an email");
+        }
+        if (joinedOn == null) {
+            throw new IllegalArgumentException("A member needs a join date");
         }
     }
 

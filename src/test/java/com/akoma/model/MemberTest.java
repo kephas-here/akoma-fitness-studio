@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MemberTest {
 
     private static final LocalDate JOINED_ON = LocalDate.of(2025, 2, 28);
+    private static final String NAME_AND_EMAIL_REQUIRED = "A member needs a name and an email";
 
     @Test
     void newMemberHasNoIdAndIsActive() {
@@ -27,7 +28,7 @@ class MemberTest {
         var thrown = assertThrows(IllegalArgumentException.class,
                 () -> Member.newMember("  ", "adwoa.b@example.com", null, JOINED_ON));
 
-        assertEquals("A member needs a name and an email", thrown.getMessage());
+        assertEquals(NAME_AND_EMAIL_REQUIRED, thrown.getMessage());
     }
 
     @Test
@@ -35,19 +36,29 @@ class MemberTest {
         var thrown = assertThrows(IllegalArgumentException.class,
                 () -> Member.newMember("Adwoa Boakye", "", null, JOINED_ON));
 
-        assertEquals("A member needs a name and an email", thrown.getMessage());
+        assertEquals(NAME_AND_EMAIL_REQUIRED, thrown.getMessage());
     }
 
     @Test
-    void missingNameIsRejected() {
-        assertThrows(NullPointerException.class,
+    void missingNameIsRejectedWithADomainMessage() {
+        var thrown = assertThrows(IllegalArgumentException.class,
                 () -> Member.newMember(null, "adwoa.b@example.com", null, JOINED_ON));
+
+        assertEquals(NAME_AND_EMAIL_REQUIRED, thrown.getMessage());
+    }
+
+    @Test
+    void missingJoinDateIsRejectedWithADomainMessage() {
+        var thrown = assertThrows(IllegalArgumentException.class,
+                () -> Member.newMember("Adwoa Boakye", "adwoa.b@example.com", null, null));
+
+        assertEquals("A member needs a join date", thrown.getMessage());
     }
 
     @Test
     void toStringLeavesOutEmailAndPhone() {
         Member member = new Member(7, "Adwoa Boakye", "adwoa.b@example.com", "0244123456",
-                LocalDate.of(2025, 2, 28), true);
+                JOINED_ON, true);
 
         String text = member.toString();
 
@@ -59,18 +70,11 @@ class MemberTest {
     @Test
     void withPhoneChangesOnlyThePhone() {
         Member member = new Member(7, "Adwoa Boakye", "adwoa.b@example.com", "0244123456",
-                LocalDate.of(2025, 2, 28), true);
+                JOINED_ON, true);
 
         Member changed = member.withPhone("0555000111");
 
-        assertEquals("0555000111", changed.phone());
         assertEquals(new Member(7, "Adwoa Boakye", "adwoa.b@example.com", "0555000111",
-                LocalDate.of(2025, 2, 28), true), changed);
-    }
-
-    @Test
-    void missingJoinDateIsRejected() {
-        assertThrows(NullPointerException.class,
-                () -> Member.newMember("Adwoa Boakye", "adwoa.b@example.com", null, null));
+                JOINED_ON, true), changed);
     }
 }
