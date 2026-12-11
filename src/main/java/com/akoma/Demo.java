@@ -4,7 +4,7 @@ import com.akoma.dao.AuditDao;
 import com.akoma.dao.BookingDao;
 import com.akoma.dao.LookupDao;
 import com.akoma.dao.MemberDao;
-import com.akoma.db.Database;
+import com.akoma.config.Transaction;
 import com.akoma.exception.BookingRefusedException;
 import com.akoma.exception.SetupException;
 import com.akoma.model.Booking;
@@ -42,6 +42,7 @@ public final class Demo {
     private static final int LABEL_WIDTH = 13;
     private static final String DETAIL_PREFIX = " ".repeat(LABEL_WIDTH) + "-> ";
 
+    private final Transaction transaction;
     private final Connection conn;
     private final PrintStream out;
     private final MemberDao members;
@@ -49,8 +50,9 @@ public final class Demo {
     private final LookupDao lookups;
     private final AuditDao audit;
 
-    Demo(Connection conn, PrintStream out) {
-        this.conn = Objects.requireNonNull(conn, "conn");
+    Demo(Transaction transaction, PrintStream out) {
+        this.transaction = Objects.requireNonNull(transaction, "transaction");
+        this.conn = transaction.connection();
         this.out = Objects.requireNonNull(out, "out");
         this.members = new MemberDao(conn);
         this.bookings = new BookingDao(conn);
@@ -73,16 +75,15 @@ public final class Demo {
         }
         boolean commit = args.length == 1;
 
-        // Closing a connection with an open transaction rolls it back, so a failure leaves
-        // the data unchanged.
-        try (Connection conn = Database.connect()) {
-            conn.setAutoCommit(false);
-            new Demo(conn, out).walkThrough();
+        // Closing the transaction rolls back anything uncommitted, so a failure leaves the
+        // data unchanged.
+        try (Transaction transaction = Transaction.begin()) {
+            new Demo(transaction, out).walkThrough();
             if (commit) {
-                conn.commit();
+                transaction.commit();
                 out.println("\nCommitted.");
             } else {
-                conn.rollback();
+                transaction.rollback();
                 out.println("\nRolled back: the data is unchanged "
                         + "(use " + COMMIT_FLAG + " to keep the changes).");
             }
@@ -105,7 +106,7 @@ public final class Demo {
                 + " " + conn.getMetaData().getDatabaseProductVersion());
         int esi = lookups.staffIdByName("Esi").orElseThrow(
                 () -> new SetupException("No staff member called Esi: run seed.sql first"));
-        Database.actAs(conn, esi);
+        transaction.actAs(esi);
 
         long auditBefore = audit.latestId();
         memberCrud();

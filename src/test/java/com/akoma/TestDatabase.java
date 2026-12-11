@@ -1,6 +1,6 @@
 package com.akoma;
 
-import com.akoma.db.Database;
+import com.akoma.config.DatabaseConfig;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -14,10 +14,10 @@ public final class TestDatabase {
     }
 
     public static Connection connect() throws SQLException {
-        if (!Database.isConfigured()) {
+        if (!DatabaseConfig.isConfigured()) {
             fail("DB_URL, DB_USER and DB_PASSWORD are not set: create .env, "
                     + "or run mvn test -DexcludedGroups=database to leave these tests out");
         }
-        return Database.connect();
+        return DatabaseConfig.load().connect();
     }
 }
