@@ -121,31 +121,15 @@ public final class Demo {
         Member adwoa = members.create(Member.newMember(
                 "Adwoa Boakye", "adwoa.b@example.com", "0244123456", LocalDate.of(2025, 2, 28)));
         out.println(label("created") + adwoa);
-        out.println(label("read by id") + members.findById(adwoa.id()).orElseThrow());
-        String foundName = members.findByEmail("ADWOA.B@EXAMPLE.COM")
-                .map(Member::fullName).orElse("not found");
-        out.println("read by email 'ADWOA.B@EXAMPLE.COM' -> " + foundName);
-        out.println(label("all members") + members.findAll().size());
+        out.println(label("read") + members.findById(adwoa.id()).orElseThrow());
 
         members.update(adwoa.withPhone("0555000111"));
-        boolean phoneChanged = "0555000111".equals(
-                members.findById(adwoa.id()).orElseThrow().phone());
-        out.println(label("updated") + "phone changed = " + phoneChanged);
+        out.println(label("updated") + "phone = "
+                + members.findById(adwoa.id()).orElseThrow().phone());
 
-        Member sameEmail = Member.newMember(
-                "Someone Else", "Adwoa.B@Example.com", null, LocalDate.of(2025, 2, 28));
-        attempt("create a second member with the same email in different case",
-                () -> members.create(sameEmail));
-
-        out.println(label("deleted") + members.delete(adwoa.id())
-                + " (no history yet, so a real delete is allowed)");
-
-        Member kwame = member("kwame.o@example.com");
-        attempt("delete Kwame, who has bookings and plan history",
-                () -> members.delete(kwame.id()));
-        members.deactivate(kwame.id());
-        out.println(label("deactivated") + "Kwame instead: active = "
-                + members.findById(kwame.id()).orElseThrow().active());
+        members.delete(adwoa.id());
+        out.println(label("deleted") + "found again = "
+                + members.findById(adwoa.id()).isPresent());
     }
 
     private void bookingCrud() throws SQLException, BookingRefusedException {
@@ -218,29 +202,11 @@ public final class Demo {
     }
 
     @FunctionalInterface
-    private interface SqlAction {
-        void run() throws SQLException;
-    }
-
-    @FunctionalInterface
     private interface BookingAction {
         Object run() throws SQLException, BookingRefusedException;
     }
 
     // A failed statement aborts a PostgreSQL transaction, so expected refusals run in a savepoint.
-    private void attempt(String what, SqlAction action) throws SQLException {
-        Savepoint savepoint = conn.setSavepoint();
-        try {
-            action.run();
-            conn.releaseSavepoint(savepoint);
-            out.println(label("ALLOWED") + what);
-        } catch (SQLException e) {
-            conn.rollback(savepoint);
-            out.println(label("REFUSED") + what + "\n" + DETAIL_PREFIX
-                    + "[" + e.getSQLState() + "] " + firstLine(e.getMessage()));
-        }
-    }
-
     private void refusable(String what, BookingAction action) throws SQLException {
         Savepoint savepoint = conn.setSavepoint();
         try {

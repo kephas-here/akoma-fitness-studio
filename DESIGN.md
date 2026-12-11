@@ -52,8 +52,8 @@ PAY_AS_YOU_GO.
 - **None of it can be removed.** A `BEFORE DELETE` trigger refuses to delete bookings, plan periods
   and price periods ("cancel the booking instead", "close the period with valid_to instead"). The
   audit log is append-only. Every foreign key is `ON DELETE RESTRICT`, so members and staff with
-  history are deactivated, not deleted. The Java demo shows this: deleting Kwame is refused, and he
-  is deactivated instead.
+  history are deactivated (`MemberDao.deactivate`), not deleted. `BusinessRulesTest` shows the
+  database refusing to delete a member with history, a booking and plan history.
 
 ## 3. Virtual classes need no rebuild
 
