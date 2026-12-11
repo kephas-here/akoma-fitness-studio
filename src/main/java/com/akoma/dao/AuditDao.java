@@ -38,7 +38,8 @@ public class AuditDao {
     /** Every entry written after {@code auditId}, oldest first. */
     public List<Entry> writtenAfter(long auditId) throws SQLException {
         String sql = "SELECT a.audit_id, a.table_name, a.row_pk, a.action, "
-                + "a.new_data ->> 'status', s.full_name FROM audit_log a "
+                + "a.new_data ->> 'status' AS status, s.full_name AS changed_by "
+                + "FROM audit_log a "
                 + "LEFT JOIN staff s ON s.staff_id = a.changed_by_staff_id "
                 + "WHERE a.audit_id > ? ORDER BY a.audit_id";
         try (PreparedStatement ps = connection.prepareStatement(sql)) {
@@ -46,8 +47,13 @@ public class AuditDao {
             try (ResultSet rs = ps.executeQuery()) {
                 List<Entry> entries = new ArrayList<>();
                 while (rs.next()) {
-                    entries.add(new Entry(rs.getLong(1), rs.getString(2), rs.getString(3),
-                            rs.getString(4), rs.getString(5), rs.getString(6)));
+                    entries.add(new Entry(
+                            rs.getLong("audit_id"),
+                            rs.getString("table_name"),
+                            rs.getString("row_pk"),
+                            rs.getString("action"),
+                            rs.getString("status"),
+                            rs.getString("changed_by")));
                 }
                 return entries;
             }
