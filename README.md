@@ -11,8 +11,31 @@ There is no starter code: you design and build the database from the brief.
 | Draft ERDs and ambiguity log (committed before the schema) | [MODEL.md](MODEL.md), diagrams in `docs/erd/` |
 | Schema (3NF, overbooking made impossible) and seed data | `sql/schema.sql`, `sql/seed.sql` |
 | Answers to the business questions, each with a one-line note | `sql/queries.sql`, output in `docs/results/query-results.txt` |
-| Java JDBC data-access layer (member, booking) and demo | `pom.xml`, `src/main/java/com/akoma/` |
+| Java JDBC data-access layer (member, booking), demo and tests | `pom.xml`, `src/main/java/com/akoma/`, `src/test/java/com/akoma/` |
 | Design rationale and improvement (least-privilege roles) | [DESIGN.md](DESIGN.md), `sql/roles.sql` |
+
+Evidence, all run against PostgreSQL 18.7 on Neon (each file starts with what was run and when):
+
+| File | What it shows |
+|---|---|
+| `docs/results/query-results.txt` | Output of the five business queries |
+| `docs/results/rules-check.txt` | 24 business-rule checks: overbooking, duplicates, history, virtual classes (24 passed) |
+| `docs/results/race-check.txt` | Two connections racing for the last seat: the second is refused |
+| `docs/results/roles-check.txt` | 33 checks of what each role may and may not do (33 passed) |
+
+The rule, race and role checks were run with a small Node.js script kept outside this repository.
+The Java tests below repeat the core booking rules and run with `mvn test`.
+
+Order of work, oldest first: the model was committed before the schema.
+
+| Commit | What |
+|---|---|
+| `0665c7e` | MODEL.md: ERDs and ambiguity log |
+| `23212e5` | `sql/schema.sql` and `sql/seed.sql` |
+
+### Prerequisites
+
+PostgreSQL 17 or later, Java 21 and Maven 3.9 (built and tested with JDK 21.0.13 and Maven 3.9.16).
 
 ### How to run
 
@@ -24,10 +47,36 @@ There is no starter code: you design and build the database from the brief.
    psql -h localhost -U postgres -f sql/queries.sql
    ```
 2. Copy `.env.example` to `.env` and set `DB_URL`, `DB_USER` and `DB_PASSWORD`.
-3. Run the Java demo (Java 21). It runs in one transaction and rolls back, so it can be run again:
+3. Run the tests, then the demo. The demo runs in one transaction and rolls back, so it can be
+   run again; `mvn compile exec:java -Dexec.args=--commit` keeps its changes.
    ```bash
+   mvn test
    mvn compile exec:java
    ```
+
+### Tests
+
+`mvn test` runs 18 tests (`Tests run: 18, Failures: 0, Errors: 0, Skipped: 0` on 2026-12-11):
+
+| Test class | What it proves |
+|---|---|
+| `model/MemberTest` | A member needs a name and email; `toString` never shows email or phone |
+| `dao/BookingRefusedExceptionTest` | SQLSTATE 23514 maps to SESSION_FULL, 23505 to ALREADY_BOOKED, anything else is rethrown |
+| `DemoTest` | Unknown arguments are a usage error (exit code 2) |
+| `dao/DaoDatabaseTest` | Member CRUD, booking past capacity, double booking, cancelling, moving into a full class |
+
+`DaoDatabaseTest` needs the database from `.env`. Each test creates its own sessions and members
+in a transaction that is rolled back. Without `.env` its 6 tests are skipped and the other 12 run.
+
+### Where checks and errors are handled
+
+- **Business rules** (capacity, one booking per member per session, no deleting history) are enforced
+  by the database, so every client gets them. The DAOs turn the two booking refusals into
+  `BookingRefusedException` with a reason.
+- **Input checks:** `Member` refuses a blank name or email. `MemberDao.update` refuses an unsaved member.
+- **Errors and logging:** the demo writes its walkthrough to standard output. Failures go to the JDK
+  logger (`System.Logger`) in `Demo.run`, which returns exit code 1 for a database error and 2 for a
+  usage or setup problem. Only `main` exits.
 
 ## What you are given
 
