@@ -38,7 +38,7 @@ public final class Demo {
     private static final ZoneId STUDIO_ZONE = ZoneId.of("Africa/Accra");
 
     private final Transaction transaction;
-    private final Connection conn;
+    private final Connection connection;
     private final PrintStream out;
     private final MemberDao members;
     private final BookingDao bookings;
@@ -47,12 +47,12 @@ public final class Demo {
 
     Demo(Transaction transaction, PrintStream out) {
         this.transaction = transaction;
-        this.conn = transaction.connection();
+        this.connection = transaction.connection();
         this.out = out;
-        this.members = new MemberDao(conn);
-        this.bookings = new BookingDao(conn);
-        this.lookups = new LookupDao(conn);
-        this.audit = new AuditDao(conn);
+        this.members = new MemberDao(connection);
+        this.bookings = new BookingDao(connection);
+        this.lookups = new LookupDao(connection);
+        this.audit = new AuditDao(connection);
     }
 
     public static void main(String[] args) {
@@ -87,7 +87,9 @@ public final class Demo {
             LOG.log(Level.ERROR, "Setup problem: " + e.getMessage(), e);
             return EXIT_USAGE_OR_SETUP;
         } catch (SQLException e) {
-            LOG.log(Level.ERROR, "Database error [" + e.getSQLState() + "]", e);
+            String state = e.getSQLState() == null
+                    ? "no SQL state" : "SQL state " + e.getSQLState();
+            LOG.log(Level.ERROR, "Database error (" + state + ")", e);
             return EXIT_DATABASE_ERROR;
         } catch (BookingRefusedException e) {
             LOG.log(Level.ERROR, "A booking the demo expects to succeed was refused: "
@@ -97,8 +99,8 @@ public final class Demo {
     }
 
     private void walkThrough() throws SQLException, BookingRefusedException {
-        out.println("Connected to " + conn.getMetaData().getDatabaseProductName()
-                + " " + conn.getMetaData().getDatabaseProductVersion());
+        out.println("Connected to " + connection.getMetaData().getDatabaseProductName()
+                + " " + connection.getMetaData().getDatabaseProductVersion());
 
         // The audit log records who made each change, so say who is acting.
         int esi = lookups.staffIdByName("Esi").orElseThrow(
@@ -132,8 +134,7 @@ public final class Demo {
 
         Member abena = findMember("abena.o@example.com");
         int pilates = findSession("Pilates", at(2025, 2, 24, 7));
-        out.println("Pilates Mon 24 Feb 07:00 has " + bookings.countActive(pilates)
-                + " of 8 places taken");
+        out.println("Pilates Mon 24 Feb 07:00 has " + placesTaken(pilates));
 
         Booking booking = bookings.book(abena.id(), pilates);
         out.println("created: " + booking);
@@ -144,16 +145,14 @@ public final class Demo {
 
         // Bookings are never deleted: cancelling is the delete, and it frees the place.
         bookings.cancel(booking.id());
-        out.println("deleted: cancelled, so Pilates is back to "
-                + bookings.countActive(pilates) + " of 8");
+        out.println("deleted: cancelled, so Pilates is back to " + placesTaken(pilates));
     }
 
     private void capacityRule() throws SQLException {
         out.println("\n=== 3. The rule: a class can never be booked past capacity ===");
 
         int strength = findSession("Strength", at(2025, 2, 7, 12));
-        out.println("Strength Fri 7 Feb 12:00 has "
-                + bookings.countActive(strength) + " of 8 places taken");
+        out.println("Strength Fri 7 Feb 12:00 has " + placesTaken(strength));
 
         Member esiQuaye = findMember("esi.q@example.com");
         Member kojo = findMember("kojo.a@example.com");
@@ -167,8 +166,7 @@ public final class Demo {
                 .orElseThrow(() -> new SetupException("Ama has no Strength booking: run seed.sql"))
                 .id();
         bookings.cancel(amasBooking);
-        out.println("Ama cancels her place, so the class has "
-                + bookings.countActive(strength) + " of 8");
+        out.println("Ama cancels her place, so the class has " + placesTaken(strength));
 
         tryToBook("Kojo books the free place", kojo, strength);
         tryToBook("Esi Quaye tries again, now that it is full", esiQuaye, strength);
@@ -189,15 +187,22 @@ public final class Demo {
      */
     private void tryToBook(String description, Member member, int sessionId)
             throws SQLException {
-        Savepoint savepoint = conn.setSavepoint();
+        Savepoint savepoint = connection.setSavepoint();
         try {
             bookings.book(member.id(), sessionId);
-            conn.releaseSavepoint(savepoint);
+            connection.releaseSavepoint(savepoint);
             out.println("ALLOWED  " + description);
         } catch (BookingRefusedException e) {
-            conn.rollback(savepoint);
+            connection.rollback(savepoint);
             out.println("REFUSED  " + description + " -> " + e.reason());
         }
+    }
+
+    /** For example "8 of 8 places taken", with the capacity read from the session. */
+    private String placesTaken(int sessionId) throws SQLException {
+        int capacity = lookups.capacityOf(sessionId).orElseThrow(() -> new SetupException(
+                "No session with id " + sessionId + ": run seed.sql first"));
+        return bookings.countActive(sessionId) + " of " + capacity + " places taken";
     }
 
     private Member findMember(String email) throws SQLException {
