@@ -1,10 +1,10 @@
 package com.akoma;
 
+import com.akoma.config.Transaction;
 import com.akoma.dao.AuditDao;
 import com.akoma.dao.BookingDao;
 import com.akoma.dao.LookupDao;
 import com.akoma.dao.MemberDao;
-import com.akoma.config.Transaction;
 import com.akoma.exception.BookingRefusedException;
 import com.akoma.exception.SetupException;
 import com.akoma.model.Booking;
@@ -14,14 +14,12 @@ import com.akoma.model.Member;
 import java.io.PrintStream;
 import java.lang.System.Logger.Level;
 import java.sql.Connection;
-
 import java.sql.SQLException;
 import java.sql.Savepoint;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.Objects;
 
 /**
  * Walks through member and booking CRUD and the capacity rule in one transaction, then rolls
@@ -38,9 +36,6 @@ public final class Demo {
     private static final String COMMIT_FLAG = "--commit";
     /** Studio timezone; all seeded class times are local studio times. */
     private static final ZoneId STUDIO_ZONE = ZoneId.of("Africa/Accra");
-    /** Width of the ALLOWED / REFUSED / created column, so detail lines sit under the text. */
-    private static final int LABEL_WIDTH = 13;
-    private static final String DETAIL_PREFIX = " ".repeat(LABEL_WIDTH) + "-> ";
 
     private final Transaction transaction;
     private final Connection conn;
@@ -51,9 +46,9 @@ public final class Demo {
     private final AuditDao audit;
 
     Demo(Transaction transaction, PrintStream out) {
-        this.transaction = Objects.requireNonNull(transaction, "transaction");
+        this.transaction = transaction;
         this.conn = transaction.connection();
-        this.out = Objects.requireNonNull(out, "out");
+        this.out = out;
         this.members = new MemberDao(conn);
         this.bookings = new BookingDao(conn);
         this.lookups = new LookupDao(conn);
@@ -104,11 +99,13 @@ public final class Demo {
     private void walkThrough() throws SQLException, BookingRefusedException {
         out.println("Connected to " + conn.getMetaData().getDatabaseProductName()
                 + " " + conn.getMetaData().getDatabaseProductVersion());
+
+        // The audit log records who made each change, so say who is acting.
         int esi = lookups.staffIdByName("Esi").orElseThrow(
                 () -> new SetupException("No staff member called Esi: run seed.sql first"));
         transaction.actAs(esi);
-
         long auditBefore = audit.latestId();
+
         memberCrud();
         bookingCrud();
         capacityRule();
@@ -116,84 +113,69 @@ public final class Demo {
     }
 
     private void memberCrud() throws SQLException {
-        heading("1. Member: create, read, update, delete");
+        out.println("\n=== 1. Member: create, read, update, delete ===");
 
         Member adwoa = members.create(Member.newMember(
                 "Adwoa Boakye", "adwoa.b@example.com", "0244123456", LocalDate.of(2025, 2, 28)));
-        out.println(label("created") + adwoa);
-        out.println(label("read") + members.findById(adwoa.id()).orElseThrow());
+        out.println("created: " + adwoa);
+        out.println("read:    " + members.findById(adwoa.id()).orElseThrow());
 
         members.update(adwoa.withPhone("0555000111"));
-        out.println(label("updated") + "phone = "
-                + members.findById(adwoa.id()).orElseThrow().phone());
+        out.println("updated: phone = " + members.findById(adwoa.id()).orElseThrow().phone());
 
         members.delete(adwoa.id());
-        out.println(label("deleted") + "found again = "
-                + members.findById(adwoa.id()).isPresent());
+        out.println("deleted: found again = " + members.findById(adwoa.id()).isPresent());
     }
 
     private void bookingCrud() throws SQLException, BookingRefusedException {
-        heading("2. Booking: create, read, update, delete (cancel)");
+        out.println("\n=== 2. Booking: create, read, update, delete (cancel) ===");
 
-        Member abena = member("abena.o@example.com");
-        int pilates = session("Pilates", at(2025, 2, 24, 7));
+        Member abena = findMember("abena.o@example.com");
+        int pilates = findSession("Pilates", at(2025, 2, 24, 7));
         out.println("Pilates Mon 24 Feb 07:00 has " + bookings.countActive(pilates)
                 + " of 8 places taken");
 
         Booking booking = bookings.book(abena.id(), pilates);
-        out.println(label("created") + booking);
-        out.println(label("read") + bookings.findById(booking.id()).orElseThrow());
-        out.println("Abena now has " + bookings.findByMember(abena.id()).size() + " bookings");
+        out.println("created: " + booking);
+        out.println("read:    " + bookings.findById(booking.id()).orElseThrow());
 
         bookings.updateStatus(booking.id(), BookingStatus.ATTENDED);
-        out.println(label("updated") + "status = "
-                + bookings.findById(booking.id()).orElseThrow().status());
+        out.println("updated: status = " + bookings.findById(booking.id()).orElseThrow().status());
 
+        // Bookings are never deleted: cancelling is the delete, and it frees the place.
         bookings.cancel(booking.id());
-        Booking cancelled = bookings.findById(booking.id()).orElseThrow();
-        out.println(label("cancelled") + "status = " + cancelled.status()
-                + ", cancelled_at set = " + (cancelled.cancelledAt() != null));
-        out.println("Pilates is back to " + bookings.countActive(pilates) + " of 8");
-        out.println(label("deleted") + "by cancelling: booking history is never removed, and the"
-                + " database refuses DELETE on booking");
+        out.println("deleted: cancelled, so Pilates is back to "
+                + bookings.countActive(pilates) + " of 8");
     }
 
     private void capacityRule() throws SQLException {
-        heading("3. The rule: a class can never be booked past capacity");
+        out.println("\n=== 3. The rule: a class can never be booked past capacity ===");
 
-        int strength = session("Strength", at(2025, 2, 7, 12));
-        out.println("Strength Fri 7 Feb 12:00 (overbooked in the spreadsheet): "
+        int strength = findSession("Strength", at(2025, 2, 7, 12));
+        out.println("Strength Fri 7 Feb 12:00 has "
                 + bookings.countActive(strength) + " of 8 places taken");
 
-        Member esiQuaye = member("esi.q@example.com");
-        Member kojo = member("kojo.a@example.com");
-        Member ama = member("ama.d@example.com");
-        Member kwame = member("kwame.o@example.com");
+        Member esiQuaye = findMember("esi.q@example.com");
+        Member kojo = findMember("kojo.a@example.com");
+        Member ama = findMember("ama.d@example.com");
 
-        refusable("book Esi Quaye (the 9th booking from the spreadsheet)",
-                () -> bookings.book(esiQuaye.id(), strength));
+        tryToBook("Esi Quaye books the full class", esiQuaye, strength);
 
-        int amasBooking = bookingOf(ama.id(), strength);
+        int amasBooking = bookings.findByMember(ama.id()).stream()
+                .filter(booking -> booking.sessionId() == strength)
+                .findFirst()
+                .orElseThrow(() -> new SetupException("Ama has no Strength booking: run seed.sql"))
+                .id();
         bookings.cancel(amasBooking);
-        out.println("Ama cancels her place -> " + bookings.countActive(strength) + " of 8");
+        out.println("Ama cancels her place, so the class has "
+                + bookings.countActive(strength) + " of 8");
 
-        refusable("book Kojo, now that a place is free",
-                () -> bookings.book(kojo.id(), strength));
-        refusable("book Esi Quaye again, now that it's full",
-                () -> bookings.book(esiQuaye.id(), strength));
-        refusable("Ama takes her cancelled place back",
-                () -> bookings.updateStatus(amasBooking, BookingStatus.BOOKED));
-
-        int pilatesFeb4 = session("Pilates", at(2025, 2, 4, 12));
-        int kwamesPilates = bookingOf(kwame.id(), pilatesFeb4);
-        refusable("move Kwame's Pilates 4 Feb booking into the full Strength class",
-                () -> bookings.moveToSession(kwamesPilates, strength));
-        refusable("book Kwame into Pilates 4 Feb, which he already booked (row 95)",
-                () -> bookings.book(kwame.id(), pilatesFeb4));
+        tryToBook("Kojo books the free place", kojo, strength);
+        tryToBook("Esi Quaye tries again, now that it is full", esiQuaye, strength);
     }
 
     private void auditTrail(long auditBefore) throws SQLException {
-        heading("4. Audit log rows written during this demo");
+        out.println("\n=== 4. Audit log rows written during this demo ===");
         for (AuditDao.Entry entry : audit.writtenAfter(auditBefore)) {
             String status = entry.status() == null ? "" : entry.status();
             out.printf("  %-8s %-4s %-7s %-10s by %s%n", entry.tableName(), entry.rowKey(),
@@ -201,61 +183,36 @@ public final class Demo {
         }
     }
 
-    @FunctionalInterface
-    private interface BookingAction {
-        Object run() throws SQLException, BookingRefusedException;
-    }
-
-    // A failed statement aborts a PostgreSQL transaction, so expected refusals run in a savepoint.
-    private void refusable(String what, BookingAction action) throws SQLException {
+    /**
+     * Tries to book and says whether the database allowed it. A refused statement aborts a
+     * PostgreSQL transaction, so the attempt runs inside a savepoint that is undone on refusal.
+     */
+    private void tryToBook(String description, Member member, int sessionId)
+            throws SQLException {
         Savepoint savepoint = conn.setSavepoint();
         try {
-            Object result = action.run();
+            bookings.book(member.id(), sessionId);
             conn.releaseSavepoint(savepoint);
-            out.println(label("ALLOWED") + what + "\n" + DETAIL_PREFIX + result);
+            out.println("ALLOWED  " + description);
         } catch (BookingRefusedException e) {
             conn.rollback(savepoint);
-            out.println(label("REFUSED") + what + "\n" + DETAIL_PREFIX
-                    + e.reason() + ": " + firstLine(e.getMessage()));
+            out.println("REFUSED  " + description + " -> " + e.reason());
         }
     }
 
-    private Member member(String email) throws SQLException {
+    private Member findMember(String email) throws SQLException {
         return members.findByEmail(email).orElseThrow(() -> new SetupException(
                 "No member with email " + email + ": run seed.sql first"));
     }
 
-    private int session(String className, OffsetDateTime startsAt) throws SQLException {
+    private int findSession(String className, OffsetDateTime startsAt) throws SQLException {
         return lookups.sessionIdAt(className, startsAt).orElseThrow(() ->
                 new SetupException("No " + className + " session at " + startsAt
                         + ": run seed.sql first"));
     }
 
-    private int bookingOf(int memberId, int sessionId) throws SQLException {
-        return bookings.findByMember(memberId).stream()
-                .filter(booking -> booking.sessionId() == sessionId)
-                .findFirst()
-                .orElseThrow(() -> new SetupException(
-                        "Member " + memberId + " has no booking in session " + sessionId))
-                .id();
-    }
-
     /** A class start time in the studio's own timezone. */
     private static OffsetDateTime at(int year, int month, int day, int hour) {
         return ZonedDateTime.of(year, month, day, hour, 0, 0, 0, STUDIO_ZONE).toOffsetDateTime();
-    }
-
-    private static String label(String word) {
-        return String.format("%-" + LABEL_WIDTH + "s", word);
-    }
-
-    private static String firstLine(String message) {
-        String text = message == null ? "" : message;
-        int newline = text.indexOf('\n');
-        return (newline < 0 ? text : text.substring(0, newline)).replaceFirst("^ERROR: ", "");
-    }
-
-    private void heading(String title) {
-        out.println("\n=== " + title + " " + "=".repeat(Math.max(3, 70 - title.length())));
     }
 }
