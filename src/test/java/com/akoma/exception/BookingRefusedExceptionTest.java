@@ -1,6 +1,8 @@
 package com.akoma.exception;
 
 import org.junit.jupiter.api.Test;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
 
 import java.sql.SQLException;
 
@@ -18,6 +20,19 @@ class BookingRefusedExceptionTest {
 
         assertEquals(BookingRefusedException.Reason.SESSION_FULL, refused.reason());
         assertSame(cause, refused.getCause());
+    }
+
+    @Test
+    void checkViolationNamingATableConstraintIsRethrownNotReportedAsFull() {
+        // Server error fields as PostgreSQL sends them: S severity, C SQL state,
+        // M message, n constraint name, each ending in a NUL.
+        PSQLException cause = new PSQLException(new ServerErrorMessage(
+                "SERROR\0C23514\0Mnew row violates check constraint\0nbooking_check\0"));
+
+        SQLException thrown = assertThrows(SQLException.class,
+                () -> BookingRefusedException.from(cause));
+
+        assertSame(cause, thrown);
     }
 
     @Test
