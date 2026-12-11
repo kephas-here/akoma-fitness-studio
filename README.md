@@ -23,8 +23,10 @@ Evidence, all run against PostgreSQL 18.7 on Neon (each file starts with what wa
 | `docs/results/race-check.txt` | Two connections racing for the last seat: the second is refused |
 | `docs/results/roles-check.txt` | 33 checks of what each role may and may not do (33 passed) |
 
-The rule, race and role checks were run with a small Node.js script kept outside this repository.
-The Java tests below repeat the core booking rules and run with `mvn test`.
+The rule, race and role result files were first captured with a throwaway Node.js script that is
+not part of this repository. The same checks are now JUnit tests in `src/test/java/com/akoma/rules/`
+(`BusinessRulesTest`, `RaceTest`, `RoleAccessTest`), so anyone can rerun them with `mvn test` against
+their own database; the `.txt` files are the recorded output of the earlier run.
 
 Order of work, oldest first: the model was committed before the schema.
 
@@ -35,7 +37,8 @@ Order of work, oldest first: the model was committed before the schema.
 
 ### Prerequisites
 
-PostgreSQL 17 or later, Java 21 and Maven 3.9 (built and tested with JDK 21.0.13 and Maven 3.9.16).
+PostgreSQL 17 or later, Java 21 and Maven 3.9. Tested on PostgreSQL 18.7 (Neon), JDK 21.0.13 and
+Maven 3.9.16; every evidence file above comes from that PostgreSQL version.
 
 ### How to run
 
@@ -56,17 +59,22 @@ PostgreSQL 17 or later, Java 21 and Maven 3.9 (built and tested with JDK 21.0.13
 
 ### Tests
 
-`mvn test` runs 18 tests (`Tests run: 18, Failures: 0, Errors: 0, Skipped: 0` on 2026-12-11):
+`mvn test` runs every test below.
 
 | Test class | What it proves |
 |---|---|
-| `model/MemberTest` | A member needs a name and email; `toString` never shows email or phone |
-| `dao/BookingRefusedExceptionTest` | SQLSTATE 23514 maps to SESSION_FULL, 23505 to ALREADY_BOOKED, anything else is rethrown |
+| `model/MemberTest` | A member needs a name, email and join date; `toString` never shows email or phone |
+| `dao/BookingRefusedExceptionTest` | An unnamed check violation (the capacity trigger) maps to SESSION_FULL, 23505 to ALREADY_BOOKED, anything else is rethrown |
 | `DemoTest` | Unknown arguments are a usage error (exit code 2) |
-| `dao/DaoDatabaseTest` | Member CRUD, booking past capacity, double booking, cancelling, moving into a full class |
+| `dao/DaoDatabaseTest` | Member CRUD, booking past capacity, double booking, cancelling, re-booking, moving into a full class |
+| `rules/BusinessRulesTest` | The business-rule checks: overbooking, duplicates, history, virtual classes, audit names |
+| `rules/RaceTest` | Two connections racing for the last seat: the second is refused |
+| `rules/RoleAccessTest` | What each database role may and may not do |
 
-`DaoDatabaseTest` needs the database from `.env`. Each test creates its own sessions and members
-in a transaction that is rolled back. Without `.env` its 6 tests are skipped and the other 12 run.
+The database tests are tagged `database`. They need `DB_URL`, `DB_USER` and `DB_PASSWORD` from `.env`
+and **fail** with a clear message when those are missing, so a run without a database cannot pass
+unnoticed. To leave them out on purpose, run `mvn test -DexcludedGroups=database`. Each test runs
+in a transaction that is rolled back, so the data is unchanged.
 
 ### Where checks and errors are handled
 
